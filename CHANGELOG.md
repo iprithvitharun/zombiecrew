@@ -2,6 +2,11 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## 0.2.1 · 16 Dec 2026
+
+- Only one copy of ZombieCrew runs at a time. Opening a second one, from another folder or after granting a permission in System Settings, brings the open one forward instead of starting every session twice.
+- Updates now come from updates.zombiecrew.app, and the website lives at [zombiecrew.app](https://zombiecrew.app).
+
 ## 0.2.0 · 16 Dec 2026
 
 ### Works like your terminal
