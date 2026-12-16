@@ -1,0 +1,136 @@
+import Foundation
+
+/// What kind of folder a project is. Only changes its glyph and colour; every project works the same,
+/// except `quick`: the home Harmonic makes for sessions with no project, where each gets an empty folder.
+public enum ProjectKind: String, Codable, CaseIterable, Sendable {
+    case website, video, model3D, deck, folder, quick
+}
+
+/// The agent CLIs Harmonic can run.
+public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case claude, codex, deepseek
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        case .deepseek: "DeepSeek"
+        }
+    }
+}
+
+/// What an idea's agent is doing. Runtime only: rebuilt from hooks, never saved.
+public enum IdeaStatus: String, Codable, CaseIterable, Sendable {
+    case working, needsYou, done, failed, idle
+}
+
+/// One thing to try in a project: its own copy of the project and its own agent session.
+public struct Idea: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    /// Short, shown on the tab ("Pricing table").
+    public var title: String
+    /// What the user asked for. Sent to the agent as its first prompt.
+    public var task: String
+    public var agent: AgentKind
+    /// Folder and branch name ("pricing-table").
+    public var slug: String
+    /// Where this idea's copy of the project lives.
+    public var copyPath: String
+    /// The git branch, for ideas in a repo.
+    public var branch: String?
+    /// Claude's session id from its SessionStart hook, for `claude --resume`.
+    public var sessionID: String?
+    /// The last result shown: a file path or a URL. Restored on relaunch.
+    public var result: String?
+    /// The result is locked: new results don't replace it. Optional, so older libraries still read.
+    public var locksResult: Bool?
+    /// When the idea was pinned to the Pinned board, which shows pins in this order. Nil when not pinned.
+    public var pinnedAt: Date?
+    /// Claude only: open this session from the phone through Remote Control. Nil follows the setting
+    /// for new sessions.
+    public var remoteControl: Bool?
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(), title: String, task: String, agent: AgentKind, slug: String, copyPath: String,
+        branch: String? = nil, sessionID: String? = nil, result: String? = nil, createdAt: Date = .now
+    ) {
+        self.id = id
+        self.title = title
+        self.task = task
+        self.agent = agent
+        self.slug = slug
+        self.copyPath = copyPath
+        self.branch = branch
+        self.sessionID = sessionID
+        self.result = result
+        self.createdAt = createdAt
+    }
+}
+
+/// A folder the user opened in Harmonic, and its ideas.
+public struct Project: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var path: String
+    public var kind: ProjectKind
+    /// A `ProjectHue` raw value. Stored as text so this module stays free of UI types (D13).
+    public var hue: String
+    /// The branch ideas start from and merge back into. Nil when the folder isn't a git repo.
+    public var baseBranch: String?
+    public var ideas: [Idea]
+    public var addedAt: Date
+
+    public var isGitRepository: Bool { baseBranch != nil }
+
+    public init(
+        id: UUID = UUID(), name: String, path: String, kind: ProjectKind, hue: String, baseBranch: String? = nil,
+        ideas: [Idea] = [], addedAt: Date = .now
+    ) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.kind = kind
+        self.hue = hue
+        self.baseBranch = baseBranch
+        self.ideas = ideas
+        self.addedAt = addedAt
+    }
+}
+
+extension String {
+    /// "Make the hero punchier!" → "make-the-hero-punchier". Used for idea folders and branches.
+    public var slugified: String {
+        let words = lowercased().folding(options: .diacriticInsensitive, locale: .current)
+            .split { !($0.isLetter || $0.isNumber) }
+        let slug = words.prefix(5).joined(separator: "-")
+        return slug.isEmpty ? "idea" : slug
+    }
+
+    /// Quotes a value for a POSIX shell: `it's` → `'it'\''s'`.
+    public var shellQuoted: String { "'" + replacingOccurrences(of: "'", with: "'\\''") + "'" }
+}
+
+/// A session that was closed: everything needed to put it back, with its conversation (D39).
+public struct ClosedIdea: Codable, Hashable, Identifiable, Sendable {
+    public var idea: Idea
+    public var projectID: UUID
+    /// Where its copy went in the Trash; nil when there was no copy to keep.
+    public var trashedPath: String?
+    public var closedAt: Date
+
+    public var id: UUID { idea.id }
+
+    public init(idea: Idea, projectID: UUID, trashedPath: String?, closedAt: Date = .now) {
+        self.idea = idea
+        self.projectID = projectID
+        self.trashedPath = trashedPath
+        self.closedAt = closedAt
+    }
+
+    /// How many are kept, and for how long.
+    public static let limit = 50
+    public static let keptFor: TimeInterval = 30 * 24 * 60 * 60
+}

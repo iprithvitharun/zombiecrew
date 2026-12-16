@@ -1,0 +1,30 @@
+// The product's name and identity, in one place (D29). Renaming the app means editing this file;
+// nothing else in the app spells the name out. Release builds read it; Debug builds read it through
+// Debug.xcconfig, which blanks the updates site and the analytics key.
+//
+// xcconfig treats `//` as a comment, so URLs write it as `/$()/`.
+
+// What people see: the app's name in Finder, the menu bar and the window.
+APP_NAME = ZombieCrew
+// Never change this after the first public release: macOS keys permissions to it, and the updater
+// only accepts a download with the same id.
+APP_BUNDLE_ID = app.zombiecrew.mac
+// The folder in ~/Library/Application Support that holds projects, copies and hooks. A Mac that
+// already has the old "Harmonic Next" folder keeps using it (AppPaths.dataFolder), so nothing moves.
+APP_DATA_FOLDER = ZombieCrew
+
+// Updates, the way Token Receipt does them (D29): the app reads latest.json from this Netlify site
+// and downloads the zip it names. Empty = the app never checks. Never rename or delete that site
+// once a release is out: installed copies have this address built in.
+UPDATES_HOST = https:/$()/zombiecrew-updates.netlify.app
+// Netlify site names, for the release script only.
+UPDATES_SITE = zombiecrew-updates
+WEBSITE_SITE = zombiecrew
+
+// PostHog's capture API, posted to directly (D29). An empty key = no analytics at all. The key is
+// the project's write-only token (phc_…), which PostHog designs to ship in apps. US cloud, like Token Receipt.
+ANALYTICS_KEY =
+ANALYTICS_HOST = https:/$()/us.i.posthog.com
+
+// Developer ID. The updater only accepts a download signed by this team.
+SIGNING_TEAM = 33P98397J4

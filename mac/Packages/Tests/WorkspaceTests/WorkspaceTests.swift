@@ -1,0 +1,141 @@
+import Foundation
+import HarmonicCore
+import Testing
+
+@testable import Workspace
+
+private func makeFolder(_ files: [String: String]) throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appending(path: "harmonic-ws-\(UUID().uuidString)/project")
+    for (path, contents) in files {
+        let file = root.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(contents.utf8).write(to: file)
+    }
+    return root
+}
+
+@Suite("Projects")
+struct ProjectInspectorTests {
+    @Test(
+        "Guesses the kind from the files inside",
+        arguments: [
+            (["package.json": "{}"], ProjectKind.website),
+            (["footage/intro.mp4": ""], .video),
+            (["models/bracket.stl": ""], .model3D),
+            (["pitch.key": ""], .deck),
+            (["notes.txt": ""], .folder),
+        ])
+    func kind(files: [String: String], expected: ProjectKind) throws {
+        #expect(ProjectInspector.kind(of: try makeFolder(files)) == expected)
+    }
+
+    @Test("A folder without git is not a repository")
+    func plainFolder() async throws {
+        let project = await ProjectInspector.project(at: try makeFolder(["a.txt": "a"]), hue: "blue")
+        #expect(project.baseBranch == nil)
+        #expect(project.name == "project")
+    }
+}
+
+@Suite("Copies")
+struct CopiesTests {
+    @Test("A quick session (no project) gets its own empty folder inside Quick Sessions")
+    func quickSession() async throws {
+        let paths = AppPaths(
+            root: FileManager.default.temporaryDirectory.appending(path: "harmonic-q-\(UUID().uuidString)"))
+        let project = Project(name: "Quick Sessions", path: paths.quickSessions.path, kind: .quick, hue: "blue")
+
+        let (slug, path) = Copies.plan(for: project, title: "Rename my photos", paths: paths)
+        #expect(path == paths.quickSessions.appending(path: "rename-my-photos"))
+        #expect(try await Copies.make(for: project, slug: slug, at: path) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: path.path).isEmpty)
+    }
+
+    @Test("A folder idea is an APFS clone next to the original, and keeping it swaps the folders (with undo)")
+    func cloneAndKeep() async throws {
+        let folder = try makeFolder(["scene.txt": "original"])
+        var project = await ProjectInspector.project(at: folder, hue: "blue")
+        let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
+
+        let (slug, path) = Copies.plan(for: project, title: "Warmer grade", paths: paths)
+        #expect(slug == "warmer-grade")
+        #expect(path.path.hasSuffix("project.ideas/warmer-grade"))
+        #expect(try await Copies.make(for: project, slug: slug, at: path) == nil)
+        try Data("idea".utf8).write(to: path.appending(path: "scene.txt"))
+
+        let idea = Idea(title: "Warmer grade", task: "", agent: .claude, slug: slug, copyPath: path.path)
+        project.ideas = [idea]
+        #expect(Copies.plan(for: project, title: "Warmer grade", paths: paths).slug == "warmer-grade-2")
+
+        let original = try Copies.keep(idea, of: project)
+        #expect(try String(contentsOf: folder.appending(path: "scene.txt"), encoding: .utf8) == "idea")
+
+        try Copies.undoKeep(idea, of: project, original: original)
+        #expect(try String(contentsOf: folder.appending(path: "scene.txt"), encoding: .utf8) == "original")
+        #expect(try String(contentsOf: path.appending(path: "scene.txt"), encoding: .utf8) == "idea")
+        try? FileManager.default.removeItem(at: original)
+    }
+
+    @Test("A repo idea is a worktree on its own branch; discarding it can be undone")
+    func worktree() async throws {
+        let folder = try makeFolder(["index.html": "<h1>Hi</h1>"])
+        for args in [
+            ["init", "-q", "-b", "main"], ["add", "."],
+            ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "start"],
+        ] {
+            try await Shell.git(args, in: folder)
+        }
+        let project = await ProjectInspector.project(at: folder, hue: "blue")
+        #expect(project.baseBranch == "main")
+
+        let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
+        let (slug, path) = Copies.plan(for: project, title: "Dark theme", paths: paths)
+        let branch = try await Copies.make(for: project, slug: slug, at: path)
+        #expect(branch == "idea/dark-theme")
+        #expect(FileManager.default.fileExists(atPath: path.appending(path: "index.html").path))
+        #expect(try await Shell.git(["branch", "--show-current"], in: path) == "idea/dark-theme")
+
+        let idea = Idea(title: "Dark theme", task: "", agent: .claude, slug: slug, copyPath: path.path, branch: branch)
+        let trashed = try #require(try Copies.discard(idea))
+        #expect(!FileManager.default.fileExists(atPath: path.path))
+        try Copies.restore(trashed, to: idea.copyPath)
+        #expect(FileManager.default.fileExists(atPath: path.appending(path: "index.html").path))
+    }
+
+    @Test("A closed repo idea survives a relaunch's prune and comes back, from the Trash or from its branch")
+    func reopenClosed() async throws {
+        let folder = try makeFolder(["index.html": "<h1>Hi</h1>"])
+        for args in [
+            ["init", "-q", "-b", "main"], ["add", "."],
+            ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "start"],
+        ] {
+            try await Shell.git(args, in: folder)
+        }
+        let project = await ProjectInspector.project(at: folder, hue: "blue")
+        let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
+        let (slug, path) = Copies.plan(for: project, title: "Pricing", paths: paths)
+        let branch = try await Copies.make(for: project, slug: slug, at: path)
+        let idea = Idea(title: "Pricing", task: "", agent: .claude, slug: slug, copyPath: path.path, branch: branch)
+        try Data("unsaved work".utf8).write(to: path.appending(path: "notes.txt"))
+
+        // Closed, then the app relaunches and prunes.
+        await Copies.lock(idea, of: project)
+        let trashed = try #require(try Copies.discard(idea))
+        await Copies.prune(project)
+        let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: trashed.path)
+
+        #expect(try await Copies.reopen(closed, in: project))
+        #expect(try String(contentsOf: path.appending(path: "notes.txt"), encoding: .utf8) == "unsaved work")
+        #expect(try await Shell.git(["branch", "--show-current"], in: path) == branch)
+
+        // Closed again, and this time the Trash is emptied: the branch brings back what was committed.
+        await Copies.lock(idea, of: project)
+        let again = try #require(try Copies.discard(idea))
+        try FileManager.default.removeItem(at: again)
+        await Copies.prune(project)
+        let gone = ClosedIdea(idea: idea, projectID: project.id, trashedPath: again.path)
+        #expect(try await Copies.reopen(gone, in: project) == false)
+        #expect(FileManager.default.fileExists(atPath: path.appending(path: "index.html").path))
+        #expect(try await Shell.git(["branch", "--show-current"], in: path) == branch)
+    }
+}

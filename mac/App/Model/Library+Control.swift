@@ -1,0 +1,293 @@
+import AgentKit
+import Foundation
+import HarmonicCore
+import Workspace
+
+/// The `harmonic` command in a session's terminal: an agent can list, start and organize sessions
+/// (D31), through the same code as the menus. It can't close, keep or type into a session. Any program
+/// on the Mac can leave a request, so each one is checked here, whoever sent it.
+extension Library {
+    /// The most sessions the command starts in a minute, so a runaway agent can't flood the app.
+    static let controlStartsPerMinute = 5
+
+    func listenToRequests() {
+        for folder in [paths.requests, paths.replies] {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files { try? FileManager.default.removeItem(at: file) }
+        }
+        let requests = paths.requests
+        requestsTask = Task { [weak self] in
+            for await files in FolderWatcher.changes(in: requests) {
+                for file in files {
+                    // Read off the main actor: whatever is in the folder, the app never waits on it.
+                    guard let request = await Task.detached(operation: { ControlRequest.take(file) }).value else {
+                        continue
+                    }
+                    await self?.answer(request)
+                }
+            }
+        }
+    }
+
+    private func answer(_ request: ControlRequest) async {
+        do throws(ControlError) {
+            if let problem = request.problem { throw ControlError(problem) }
+            guard let caller = idea(request.callerID) else {
+                throw ControlError("That isn't one of \(AppInfo.name)'s sessions.")
+            }
+            let text = try await run(try ControlCommand.parse(request.arguments), from: caller, in: request.directory)
+            request.reply(text, in: paths.replies)
+        } catch {
+            request.reply(error.message, failed: true, in: paths.replies)
+        }
+    }
+
+    private func run(_ command: ControlCommand, from caller: Idea, in directory: String) async throws(ControlError)
+        -> String
+    {
+        switch command {
+        case .sessions: return sessionsTable(caller: caller)
+        case .projects: return projectsTable()
+        case .new(let new): return try await start(new, from: caller, in: directory)
+        case .pin(let reference, let on):
+            let idea = try session(reference, caller: caller)
+            if (idea.pinnedAt != nil) != on { togglePin(idea) }
+            return on ? "Pinned “\(idea.title)”." : "Unpinned “\(idea.title)”."
+        case .remoteControl(let reference, let on):
+            return try await setRemoteControl(on, for: try session(reference, caller: caller), caller: caller)
+        case .addProject(let path):
+            return try await addProject(at: path, from: directory)
+        }
+    }
+
+    // MARK: Starting
+
+    private func start(_ new: ControlCommand.NewSession, from caller: Idea, in directory: String) async
+        throws(ControlError) -> String
+    {
+        let agent = new.agent ?? newIdeaAgent
+        guard startableAgents.contains(agent) else {
+            throw ControlError("\(agent.displayName) isn't installed on this Mac.")
+        }
+        if new.remoteControl != nil, agent != .claude {
+            throw ControlError("Remote Control is for Claude sessions only.")
+        }
+        let project = try destination(new.project, caller: caller, in: directory)
+        controlStarts.removeAll { $0 < .now.addingTimeInterval(-60) }
+        guard controlStarts.count < Self.controlStartsPerMinute else {
+            throw ControlError(
+                "\(Self.controlStartsPerMinute) sessions started in the last minute already. Try again in a minute.")
+        }
+        controlStarts.append(.now)
+
+        let idea = startIdea(new.task, agent: agent, in: project, remoteControl: new.remoteControl, showing: false)
+        let place = project.map { "in \($0.name)" } ?? "with no project"
+        notice = Notice(message: String(localized: "“\(caller.title)” started “\(idea.title)”"))
+        let copied = try await waitForCopy(of: idea)
+
+        var lines = ["Started \(shortID(idea)) “\(idea.title)” \(place), with \(agent.displayName)."]
+        if !copied { lines.append("It's still making its copy of the project.") }
+        if agent == .claude {
+            lines.append(
+                usesRemoteControl(idea)
+                    ? "Remote Control is on: it shows in the Claude app on the phone once it starts."
+                    : "Remote Control is off.")
+            if !ClaudeTrust.isTrusted(idea.copyPath) {
+                lines.append(
+                    "Claude may first ask at the Mac whether it can work in this folder; it waits for that answer.")
+            }
+        }
+        if new.task.isEmpty { lines.append("It has no task, so it waits for a prompt.") }
+        lines.append("Run `harmonic sessions` to see how it's doing.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Waits for a new session's copy of its project, so a start that fails is reported to the caller,
+    /// not only on the Mac. False when the copy is still being made after 10 s.
+    private func waitForCopy(of idea: Idea) async throws(ControlError) -> Bool {
+        for _ in 0..<100 {
+            if let failure = startFailures.removeValue(forKey: idea.id) {
+                throw ControlError("Couldn't start “\(idea.title)”. \(failure)")
+            }
+            guard let session = sessions[idea.id] else {
+                throw ControlError("“\(idea.title)” was closed before it started.")
+            }
+            if session.status == .failed {
+                throw ControlError("Couldn't start “\(idea.title)”. \(session.detail ?? "")")
+            }
+            if !session.isPreparing || awaitingTrust.contains(where: { $0.ideaID == idea.id }) { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
+    /// Where `new` starts a session: nil for no project.
+    private func destination(_ choice: ControlCommand.ProjectChoice, caller: Idea, in directory: String)
+        throws(ControlError) -> Project?
+    {
+        switch choice {
+        case .none: return nil
+        case .caller:
+            // A quick session's "project" is just a home for folders: a new one gets its own folder too.
+            return project(containing: caller.id).flatMap { $0.kind == .quick ? nil : $0 }
+        case .named(let name):
+            if name == "this" { return try destination(.caller, caller: caller, in: directory) }
+            if name.contains("/") || name.hasPrefix("~") {
+                let path = Self.absolutePath(name, from: directory)
+                if let project = openProjects.first(where: { Self.realPath($0.path) == path }) { return project }
+                throw ControlError("\(path) isn't a project yet. Add it with `harmonic add-project \(name)`.")
+            }
+            if name.compare(String(localized: "Quick Sessions"), options: .caseInsensitive) == .orderedSame {
+                return nil
+            }
+            let exact = openProjects.filter { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
+            let found = exact.isEmpty ? openProjects.filter { $0.name.lowercased().hasPrefix(name.lowercased()) } : exact
+            if found.count == 1 { return found[0] }
+            let names = openProjects.map(\.name).joined(separator: ", ")
+            throw ControlError(
+                found.isEmpty
+                    ? "No project is called “\(name)”. Projects: \(names.isEmpty ? "none yet" : names). To add a folder, run `harmonic add-project FOLDER`."
+                    : "More than one project matches “\(name)”: \(found.map(\.name).joined(separator: ", ")).")
+        }
+    }
+
+    // MARK: Organizing
+
+    private func setRemoteControl(_ on: Bool, for idea: Idea, caller: Idea) async throws(ControlError) -> String {
+        guard idea.agent == .claude else {
+            throw ControlError(
+                "Remote Control is for Claude sessions only; “\(idea.title)” runs \(idea.agent.displayName).")
+        }
+        if usesRemoteControl(idea) != on { toggleRemoteControl(idea) }
+        let state = on ? "on" : "off"
+        // A running Claude gets `/remote-control` typed in (D33): now if it's between turns, else later.
+        // The caller's own session is mid-turn until this replies, so it's never awaited.
+        if let switching = switchingRemoteControl[idea.id] {
+            if await switching.value { return "Remote Control is \(state) for “\(idea.title)”, in the same conversation." }
+            if !remoteControlWaiting.contains(idea.id) {
+                return "Remote Control didn't turn \(state) for “\(idea.title)”. Run `harmonic sessions` to see where it is."
+            }
+        }
+        if remoteControlWaiting.contains(idea.id) {
+            let when = idea.id == caller.id ? "this turn ends" : "it's between turns with nothing typed"
+            return "Remote Control turns \(state) for “\(idea.title)” when \(when), in the same conversation."
+        }
+        return "Remote Control is \(state) for “\(idea.title)”."
+    }
+
+    private func addProject(at path: String, from directory: String) async throws(ControlError) -> String {
+        let path = Self.absolutePath(path, from: directory)
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else {
+            throw ControlError("There's no folder at \(path).")
+        }
+        if let existing = projects.first(where: { Self.realPath($0.path) == path }) {
+            return "“\(existing.name)” is already a project."
+        }
+        let project = await open(URL(filePath: path, directoryHint: .isDirectory), showing: false)
+        notice = Notice(message: String(localized: "Added “\(project.name)”"))
+        return "Added “\(project.name)” as a project. Start sessions in it with `harmonic new --project \"\(project.name)\" TASK`."
+    }
+
+    // MARK: Listing
+
+    private func sessionsTable(caller: Idea) -> String {
+        let rows = projects.flatMap { project in project.ideas.map { (project, $0) } }
+        guard !rows.isEmpty else { return "No sessions." }
+        var table = [["ID", "STATUS", "AGENT", "REMOTE", "PINNED", "PROJECT", "TITLE"]]
+        var details: [Int: String] = [:]
+        for (project, idea) in rows {
+            let state = usesRemoteControl(idea) ? "on" : "off"
+            let changing = remoteControlWaiting.contains(idea.id) || switchingRemoteControl[idea.id] != nil
+            let remote = idea.agent == .claude ? (changing ? "turning \(state)" : state) : "-"
+            let title = idea.id == caller.id ? "\(idea.title)  (this session)" : idea.title
+            table.append([
+                shortID(idea), status(of: idea), idea.agent.rawValue, remote, idea.pinnedAt == nil ? "no" : "yes",
+                project.name, title,
+            ])
+            if let detail = sessions[idea.id]?.detail { details[table.count - 1] = detail }
+        }
+        return Self.format(table, details: details)
+    }
+
+    private func projectsTable() -> String {
+        guard !projects.isEmpty else { return "No projects yet. Add one with `harmonic add-project FOLDER`." }
+        var table = [["NAME", "SESSIONS", "FOLDER"]]
+        for project in openProjects + (quickProject.map { [$0] } ?? []) {
+            let folder = project.kind == .quick ? "(sessions with no project)" : project.path
+            table.append([project.name, "\(project.ideas.count)", folder])
+        }
+        return Self.format(table, details: [:])
+    }
+
+    /// One word for what a session is doing.
+    private func status(of idea: Idea) -> String {
+        if awaitingTrust.contains(where: { $0.ideaID == idea.id }) { return "asking-trust" }
+        guard let session = sessions[idea.id] else { return "stopped" }
+        if session.isPreparing { return "starting" }
+        if !session.isRunning { return session.status == .failed ? "failed" : "stopped" }
+        return switch session.status {
+        case .working: "working"
+        case .needsYou: "needs-you"
+        case .done: "done"
+        case .failed: "failed"
+        case .idle: "idle"
+        }
+    }
+
+    /// Columns padded to line up. A detail, such as Claude's question, goes on its own line below.
+    private static func format(_ table: [[String]], details: [Int: String]) -> String {
+        let widths = (0..<(table.first?.count ?? 0)).map { column in table.map { $0[column].count }.max() ?? 0 }
+        return table.enumerated().map { index, row in
+            let line = row.enumerated().map { column, cell in
+                column == row.count - 1 ? cell : cell.padding(toLength: widths[column] + 2, withPad: " ", startingAt: 0)
+            }.joined()
+            guard let detail = details[index] else { return line }
+            return line + "\n" + String(repeating: " ", count: widths[0] + 2) + "↳ " + detail
+        }.joined(separator: "\n")
+    }
+
+    // MARK: Finding things
+
+    /// A session by its ID (or the start of it), its exact title, or `this`.
+    private func session(_ reference: String, caller: Idea) throws(ControlError) -> Idea {
+        if reference == "this" { return caller }
+        let ideas = projects.flatMap(\.ideas)
+        let lowered = reference.lowercased()
+        if lowered.count >= 4 {
+            let byID = ideas.filter { $0.id.uuidString.lowercased().hasPrefix(lowered) }
+            if byID.count == 1 { return byID[0] }
+        }
+        let byTitle = ideas.filter { $0.title.compare(reference, options: .caseInsensitive) == .orderedSame }
+        if byTitle.count == 1 { return byTitle[0] }
+        throw ControlError(
+            byTitle.isEmpty
+                ? "No session matches “\(reference)”. Run `harmonic sessions` for their IDs."
+                : "More than one session is called “\(reference)”. Use its ID from `harmonic sessions`.")
+    }
+
+    private func idea(_ id: UUID) -> Idea? {
+        project(containing: id)?.ideas.first { $0.id == id }
+    }
+
+    private func shortID(_ idea: Idea) -> String {
+        String(idea.id.uuidString.lowercased().prefix(8))
+    }
+
+    /// A path as typed in the session's folder, with `~` and symlinks resolved, so `/tmp/site` and
+    /// `/private/tmp/site` are the same project.
+    static func absolutePath(_ path: String, from directory: String) -> String {
+        let expanded = (path as NSString).expandingTildeInPath
+        let url =
+            expanded.hasPrefix("/")
+            ? URL(filePath: expanded) : URL(filePath: directory, directoryHint: .isDirectory).appending(path: expanded)
+        return realPath(url.standardizedFileURL.path(percentEncoded: false))
+    }
+
+    /// The real path of a folder that exists; otherwise the path without a trailing slash.
+    static func realPath(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path.count > 1 ? path.replacing(/\/$/, with: "") : path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+}

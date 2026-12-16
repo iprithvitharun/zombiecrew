@@ -1,0 +1,972 @@
+import AgentKit
+import AppKit
+import HarmonicCore
+import HarmonicDesign
+import ResultKit
+import SwiftUI
+import Workspace
+
+/// A short message at the bottom of the window, with Undo where the action can be undone (D5).
+struct Notice: Identifiable {
+    let id = UUID()
+    let message: String
+    var undo: (() -> Void)?
+}
+
+/// A new session being typed, before it starts (D28). Shows as the last tile in the grid, or as an
+/// empty project's prompt line.
+struct SessionDraft: Equatable {
+    /// Where it goes: guessed from the text, or picked on the draft's project chip.
+    enum Pick: Equatable {
+        case guess
+        case project(UUID)
+        case none
+    }
+
+    var text = ""
+    /// Nil until the user picks one on the draft: then the Settings default.
+    var agent: AgentKind?
+    var pick = Pick.guess
+    /// Goes up when New Session is chosen again while the draft is open, so its line takes the keyboard back.
+    var focusRequest = 0
+}
+
+/// What the sidebar has selected: the pinned sessions, every session, or one project's.
+enum Scope: Hashable {
+    case pinned
+    case all
+    case project(UUID)
+}
+
+/// How the main area shows the sessions in scope (D24).
+enum Layout: String, CaseIterable {
+    /// Every session's terminal at once.
+    case grid
+    /// One session: its terminal, and its result beside it.
+    case focus
+    /// Results side by side, to pick one to keep.
+    case compare
+}
+
+/// The app's state: projects, their ideas, and each idea's live session. One per app.
+@MainActor @Observable
+final class Library {
+    private(set) var projects: [Project] = []
+    var scope: Scope? {
+        // Compare belongs to one project, so it doesn't follow you to a scope that can't show it.
+        didSet { if layout == .compare, !canCompare { layout = .grid } }
+    }
+    private var selectedIdeaIDs: [Scope: UUID] = [:]
+    private(set) var sessions: [UUID: IdeaSession] = [:]
+    private(set) var agents: [AgentInstall] = []
+    private(set) var hasDetectedAgents = false
+    var layout = Layout.grid {
+        didSet {
+            if layout == .compare, oldValue != .compare {
+                Analytics.capture(.compareOpened(sessions: ideasInScope.count))
+            }
+        }
+    }
+    var draft: SessionDraft?
+    var isShowingGoTo = false
+    /// Sessions closed recently, newest first, to reopen with their conversation (D39).
+    var closedIdeas: [ClosedIdea] = []
+    /// Opening a folder by voice or by name (D37), while it's open.
+    var folderOpener: FolderOpener?
+    /// Claude sessions held back while Claude asks, once, whether it may work in Harmonic's folders (D28).
+    private(set) var awaitingTrust: [(ideaID: UUID, resume: Bool)] = []
+    var isAskingTrust: Bool { !awaitingTrust.isEmpty }
+    /// The user chose to answer in each session instead, until the app quits.
+    @ObservationIgnored private var asksTrustPerSession = false
+    /// Something of Harmonic's own has the keyboard, so terminals don't take it back.
+    var isTyping: Bool { draft != nil || isShowingGoTo || folderOpener != nil }
+    var isShowingResult = true
+    var notice: Notice?
+
+    let paths: AppPaths
+    /// False when library.json couldn't be read, so we never overwrite data we didn't understand.
+    @ObservationIgnored private var canSave = true
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var hooksTask: Task<Void, Never>?
+    /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
+    /// turns with nothing typed.
+    private(set) var remoteControlWaiting: Set<UUID> = []
+    /// Remote Control changes being typed into Claude now; each says whether Claude confirmed it.
+    @ObservationIgnored private(set) var switchingRemoteControl: [UUID: Task<Bool, Never>] = [:]
+    /// Each Claude session's transcript, as its hooks name it, and how far it has been read for
+    /// `/rename`. Runtime only.
+    @ObservationIgnored private var transcripts: [UUID: (file: URL, end: Int)] = [:]
+    /// Reads the `harmonic` command's requests (D31). See Library+Control.swift.
+    @ObservationIgnored var requestsTask: Task<Void, Never>?
+    /// When the `harmonic` command started sessions, to cap how many it starts a minute.
+    @ObservationIgnored var controlStarts: [Date] = []
+    /// Why a session the `harmonic` command started couldn't get going, for its reply.
+    @ObservationIgnored var startFailures: [UUID: String] = [:]
+
+    init(paths: AppPaths = AppPaths()) {
+        self.paths = paths
+        load()
+        try? Helper.install(paths: paths)
+        clearInbox()
+        listenToHooks()
+        listenToRequests()
+        Task { await detectAgents() }
+        Task { for project in projects { await Copies.prune(project) } }
+    }
+
+    // MARK: Selection
+
+    var selectedProject: Project? {
+        guard case .project(let id) = scope else { return nil }
+        return projects.first { $0.id == id }
+    }
+
+    /// The ideas the main area shows: the pinned ones, every project's, or the selected project's.
+    var ideasInScope: [Idea] {
+        switch scope {
+        case .pinned: pinnedIdeas
+        // Oldest first across projects, so a new session stays where its line was typed, at the end.
+        case .all: projects.flatMap(\.ideas).sorted { $0.createdAt < $1.createdAt }
+        case .project: selectedProject?.ideas ?? []
+        case nil: []
+        }
+    }
+
+    /// Pinned ideas from any project, in the order they were pinned.
+    var pinnedIdeas: [Idea] {
+        projects.flatMap(\.ideas).filter { $0.pinnedAt != nil }
+            .sorted { ($0.pinnedAt ?? .distantPast) < ($1.pinnedAt ?? .distantPast) }
+    }
+
+    /// The folders the user opened, without the home for quick sessions.
+    var openProjects: [Project] { projects.filter { $0.kind != .quick } }
+
+    /// Where sessions with no project live. Made the first time one starts.
+    var quickProject: Project? { projects.first { $0.kind == .quick } }
+
+    var selectedIdea: Idea? {
+        let ideas = ideasInScope
+        guard let scope else { return nil }
+        return ideas.first { $0.id == selectedIdeaIDs[scope] } ?? ideas.last
+    }
+
+    /// Compare is about one project's results, so it needs a project with two ideas.
+    var canCompare: Bool {
+        guard let project = selectedProject, project.kind != .quick else { return false }
+        return project.ideas.count >= 2
+    }
+
+    /// The layout on screen: Compare falls back to the grid when there's nothing to compare.
+    var shownLayout: Layout { layout == .compare && !canCompare ? .grid : layout }
+
+    /// Selects an idea without changing the layout. Pinned and All Sessions stay where they are.
+    func select(_ idea: Idea) {
+        guard let project = project(containing: idea.id) else { return }
+        switch scope {
+        case .pinned, .all: break
+        case .project, nil: scope = .project(project.id)
+        }
+        if let scope { selectedIdeaIDs[scope] = idea.id }
+    }
+
+    /// Pins an idea to the Pinned board, or takes it off.
+    func togglePin(_ idea: Idea) {
+        updateIdea(idea.id) { $0.pinnedAt = $0.pinnedAt == nil ? .now : nil }
+    }
+
+    /// Opens one idea on its own, with its result beside its terminal.
+    func focus(_ idea: Idea, showingResult: Bool? = nil) {
+        select(idea)
+        layout = .focus
+        if let showingResult { isShowingResult = showingResult }
+    }
+
+    func selectIdea(at index: Int) {
+        let ideas = ideasInScope
+        guard ideas.indices.contains(index) else { return }
+        select(ideas[index])
+    }
+
+    /// Grid and Focus, back and forth, around the selected idea.
+    func toggleFocus() {
+        layout = shownLayout == .focus ? .grid : .focus
+    }
+
+    /// The Settings default when it's installed, signed in or not: its own CLI signs you in (D28).
+    /// Otherwise the first agent that is installed.
+    var newIdeaAgent: AgentKind {
+        let preferred =
+            AgentKind(rawValue: UserDefaults.standard.string(forKey: SettingsKey.defaultAgent) ?? "") ?? .claude
+        let installed = agents.filter(\.isInstalled).map(\.agent)
+        return installed.contains(preferred) || installed.isEmpty ? preferred : installed[0]
+    }
+
+    /// Agents a new session can use: the installed ones (all of them until detection finishes).
+    var startableAgents: [AgentKind] {
+        AgentKind.allCases.filter { kind in
+            !hasDetectedAgents || agents.contains { $0.agent == kind && $0.isInstalled }
+        }
+    }
+
+    // MARK: Going places
+
+    /// The next or previous session in view, wrapping around.
+    func selectAdjacent(_ step: Int) {
+        let ideas = ideasInScope
+        guard !ideas.isEmpty else { return }
+        let current = selectedIdea.flatMap { idea in ideas.firstIndex { $0.id == idea.id } } ?? 0
+        select(ideas[(current + step + ideas.count) % ideas.count])
+    }
+
+    /// Sessions that need you, the longest-waiting first.
+    var waitingIdeas: [Idea] {
+        projects.flatMap(\.ideas)
+            .filter { sessions[$0.id]?.status == .needsYou }
+            .sorted { (sessions[$0.id]?.statusSince ?? .now) < (sessions[$1.id]?.statusSince ?? .now) }
+    }
+
+    /// Goes to the next session that needs you, after the one selected. Beeps when none does.
+    func jumpToWaiting() {
+        let waiting = waitingIdeas
+        guard !waiting.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let after = selectedIdea.flatMap { idea in waiting.firstIndex { $0.id == idea.id } }.map { $0 + 1 } ?? 0
+        go(to: waiting[after % waiting.count])
+    }
+
+    /// Shows a session wherever it is: in the current view if it's there, else in its project.
+    func go(to idea: Idea) {
+        if !ideasInScope.contains(where: { $0.id == idea.id }), let project = project(containing: idea.id) {
+            scope = .project(project.id)
+        }
+        select(idea)
+    }
+
+    // MARK: Projects
+
+    /// Opens the voice line and starts listening (D37). Choosing it again while it's open listens again.
+    func openByVoice() {
+        let opener = folderOpener ?? FolderOpener(library: self)
+        folderOpener = opener
+        #if DEBUG
+            // Test copies can try the rest without a microphone or its privacy prompts.
+            if ProcessInfo.processInfo.environment["HARMONIC_VOICE_TYPED"] != nil { return }
+        #endif
+        Task { await opener.listen() }
+    }
+
+    /// Who's asked when a spoken folder isn't a clear name: the default agent if it can answer,
+    /// else Claude Code or Codex, whichever is installed.
+    var folderFindingAgent: AgentInstall? {
+        let installed = agents.filter { $0.isInstalled && FolderFinder.canAsk($0.agent) }
+        return installed.first { $0.agent == newIdeaAgent } ?? installed.first
+    }
+
+    func showOpenPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = String(localized: "Open")
+        panel.message = String(localized: "Choose a folder: a website, a video, a 3D print, anything.")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await open(url) }
+    }
+
+    /// Adds a folder as a project and shows it. `showing: false` adds it without changing the view,
+    /// for the `harmonic` command (D31).
+    @discardableResult
+    func open(_ url: URL, showing: Bool = true) async -> Project {
+        if let existing = projects.first(where: { $0.path == url.path }) {
+            if showing { scope = .project(existing.id) }
+            return existing
+        }
+        let hue = ProjectHue.forNewProject(at: projects.count).rawValue
+        let project = await ProjectInspector.project(at: url, hue: hue)
+        projects.append(project)
+        if showing { scope = .project(project.id) }
+        scheduleSave()
+        return project
+    }
+
+    /// Takes a project out of Harmonic. Its folder and its ideas' copies stay on disk.
+    func remove(_ project: Project) {
+        for idea in project.ideas { sessions.removeValue(forKey: idea.id)?.stop() }
+        projects.removeAll { $0.id == project.id }
+        if scope == .project(project.id) { scope = projects.first.map { .project($0.id) } }
+        scheduleSave()
+    }
+
+    // MARK: Ideas
+
+    /// Opens a new session's prompt line in the current view (D28). Its project is guessed from what
+    /// you type, unless `withoutProject`. Choosing it again while one is open just takes you back to it.
+    func newSession(withoutProject: Bool = false) {
+        if projects.isEmpty { scope = .project(makeQuickProject().id) }
+        if layout != .grid { layout = .grid }
+        if draft == nil { draft = SessionDraft() }
+        if withoutProject { draft?.pick = .none }
+        draft?.focusRequest += 1
+    }
+
+    /// Opens Quick Sessions with a prompt line, for starting with no project from onboarding.
+    func openQuickSessions() {
+        scope = .project(makeQuickProject().id)
+        newSession(withoutProject: true)
+    }
+
+    /// The project in view, the guess when the text names none. Not in Pinned, All Sessions or Quick Sessions.
+    var projectInView: Project? {
+        guard let project = selectedProject, project.kind != .quick else { return nil }
+        return project
+    }
+
+    /// Where a draft will start: the project it names or the one in view, or the one picked; nil for none.
+    func destination(of draft: SessionDraft) -> Project? {
+        switch draft.pick {
+        case .guess: ProjectMatcher.destination(for: draft.text, in: openProjects, preferred: projectInView)
+        case .project(let id): openProjects.first { $0.id == id }
+        case .none: nil
+        }
+    }
+
+    /// Starts the draft. With no text, the agent opens with nothing to do yet and you type into it.
+    func startDraft() {
+        guard let draft else { return }
+        let agent = draft.agent ?? newIdeaAgent
+        guard startableAgents.contains(agent) else {
+            // It may have been installed since Harmonic opened: look again before saying so.
+            Task {
+                await detectAgents()
+                if startableAgents.contains(self.draft?.agent ?? newIdeaAgent) {
+                    startDraft()
+                } else {
+                    notice = Notice(
+                        message: String(
+                            localized:
+                                "No coding agent found. Install Claude Code, Codex or DeepSeek, then press Return again."
+                        ))
+                }
+            }
+            return
+        }
+        let task = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.draft = nil
+        startIdea(task, agent: agent, in: destination(of: draft))
+    }
+
+    func cancelDraft() { draft = nil }
+
+    private func makeQuickProject() -> Project {
+        if let quickProject { return quickProject }
+        let quick = Project(
+            name: String(localized: "Quick Sessions"), path: paths.quickSessions.path, kind: .quick,
+            hue: ProjectHue.indigo.rawValue)
+        projects.append(quick)
+        scheduleSave()
+        return quick
+    }
+
+    /// Starts an idea: the tab appears at once, then the copy is made, then the agent starts with the task.
+    /// With no project, it's a quick session in its own empty folder. `remoteControl` overrides the
+    /// setting for a Claude session. `showing: false` leaves the view and the selection alone, for
+    /// sessions the `harmonic` command starts while you may be typing in another (D31).
+    @discardableResult
+    func startIdea(
+        _ task: String, agent: AgentKind, in project: Project?, remoteControl: Bool? = nil, showing: Bool = true
+    ) -> Idea {
+        let project = project ?? makeQuickProject()
+        let title = task.isEmpty ? IdeaNamer.blankTitle : IdeaNamer.quickTitle(for: task)
+        let (slug, path) = Copies.plan(for: project, title: title, paths: paths)
+        var made = Idea(title: title, task: task, agent: agent, slug: slug, copyPath: path.path)
+        if agent == .claude { made.remoteControl = remoteControl }
+        let idea = made
+        // Unselected scopes show their newest session, so hold on to the one in view.
+        if !showing, let scope, selectedIdeaIDs[scope] == nil, let shown = selectedIdea {
+            selectedIdeaIDs[scope] = shown.id
+        }
+        update(project.id) { $0.ideas.append(idea) }
+        Analytics.capture(.sessionStarted(agent: agent, inProject: project.kind != .quick, withTask: !task.isEmpty))
+        let session = makeSession(for: idea)
+        session.prepare()
+        if showing {
+            // A new idea isn't pinned yet, so from Pinned it opens in its project, where you can see it.
+            if scope == .pinned { scope = .project(project.id) }
+            select(idea)
+            if layout == .compare { layout = .grid }
+        }
+        scheduleSave()
+
+        Task {
+            async let betterTitle = IdeaNamer.title(for: task)
+            do {
+                let branch = try await Copies.make(for: project, slug: slug, at: path)
+                guard self.project(containing: idea.id) != nil else {
+                    putAway(idea)  // Closed while its copy was being made.
+                    return
+                }
+                let name = await betterTitle
+                updateIdea(idea.id) {
+                    $0.branch = branch
+                    if let name { $0.title = name }
+                }
+                launch(idea.id, resume: false)
+            } catch {
+                if !showing { startFailures[idea.id] = error.localizedDescription }
+                putAway(idea)
+                sessions.removeValue(forKey: idea.id)
+                update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
+                notice = Notice(message: String(localized: "Couldn't start “\(title)”. \(error.localizedDescription)"))
+                scheduleSave()
+            }
+        }
+        return idea
+    }
+
+    /// Trashes the copy of an idea that never got going, and says where it is if that fails.
+    private func putAway(_ idea: Idea) {
+        do {
+            _ = try Copies.discard(idea)
+        } catch {
+            notice = Notice(message: String(localized: "The copy for “\(idea.title)” is still at \(idea.copyPath)."))
+        }
+    }
+
+    /// Starts the agent of an idea that isn't running, resuming its last conversation.
+    func activate(_ idea: Idea) {
+        guard let session = sessions[idea.id], session.canStart else { return }
+        guard FileManager.default.fileExists(atPath: idea.copyPath) else {
+            session.fail(String(localized: "Its copy is gone from \(idea.copyPath)."))
+            return
+        }
+        launch(idea.id, resume: true)
+    }
+
+    /// Closes an idea: its agent stops and its copy goes to the Trash, with Undo. It stays in Recently
+    /// Closed for 30 days, so it can be reopened with its conversation (D39).
+    func close(_ idea: Idea) {
+        guard let project = project(containing: idea.id) else { return }
+        let idea = current(idea)
+        sessions.removeValue(forKey: idea.id)?.stop()
+        update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
+        Task {
+            // Git keeps a locked worktree's record, so it can come back after a relaunch.
+            await Copies.lock(idea, of: project)
+            let trashed: URL?
+            do {
+                trashed = try Copies.discard(idea)
+            } catch {
+                restore(idea, to: project.id)
+                notice = Notice(
+                    message: String(localized: "Couldn't close “\(idea.title)”. \(error.localizedDescription)"))
+                return
+            }
+            let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: trashed?.path)
+            remember(closed)
+            scheduleSave()
+            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Idea")) {
+                [weak self] in
+                self?.reopen(closed)
+            }
+        }
+    }
+
+    /// Puts a closed session back where it was, with its files and its conversation (D39).
+    func reopen(_ closed: ClosedIdea) {
+        guard let project = projects.first(where: { $0.id == closed.projectID }) else {
+            notice = Notice(
+                message: String(
+                    localized:
+                        "Couldn't reopen “\(closed.idea.title)”: its project isn't in \(AppInfo.name) anymore. Open its folder, then try again."
+                ))
+            return
+        }
+        guard !project.ideas.contains(where: { $0.id == closed.id }) else { return }
+        closedIdeas.removeAll { $0.id == closed.id }
+        Task {
+            do {
+                let filesCameBack = try await Copies.reopen(closed, in: project)
+                if layout == .compare { layout = .grid }
+                restore(closed.idea, to: project.id)
+                if !filesCameBack {
+                    notice = Notice(
+                        message: project.isGitRepository
+                            ? String(
+                                localized:
+                                    "Reopened “\(closed.idea.title)”. Its folder had left the Trash, so it starts from its last commit."
+                            )
+                            : String(
+                                localized:
+                                    "Reopened “\(closed.idea.title)”. Its folder had left the Trash, so it starts from a fresh copy."
+                            ))
+                }
+            } catch {
+                remember(closed)
+                notice = Notice(
+                    message: String(localized: "Couldn't reopen “\(closed.idea.title)”. \(error.localizedDescription)"))
+            }
+            scheduleSave()
+        }
+    }
+
+    /// ⇧⌘T: the session closed last.
+    func reopenLastClosed() {
+        guard let last = reopenable.first else {
+            NSSound.beep()
+            return
+        }
+        reopen(last)
+    }
+
+    /// Closed sessions whose project is still here, newest first.
+    var reopenable: [ClosedIdea] {
+        closedIdeas.filter { closed in projects.contains { $0.id == closed.projectID } }
+    }
+
+    private func remember(_ closed: ClosedIdea) {
+        closedIdeas.removeAll { $0.id == closed.id }
+        closedIdeas.insert(closed, at: 0)
+        let cutoff = Date.now.addingTimeInterval(-ClosedIdea.keptFor)
+        let dropped = closedIdeas.enumerated().filter { $0.offset >= ClosedIdea.limit || $0.element.closedAt < cutoff }
+        closedIdeas.removeAll { closed in dropped.contains { $0.element.id == closed.id } }
+        forget(dropped.map(\.element))
+    }
+
+    /// Lets git drop the worktrees of closed sessions that are no longer offered.
+    private func forget(_ dropped: [ClosedIdea]) {
+        for closed in dropped {
+            guard let project = projects.first(where: { $0.id == closed.projectID }) else { continue }
+            Task { await Copies.forget(closed, in: project) }
+        }
+    }
+
+    /// Keeps an idea. A repo idea's agent is asked to merge its branch (it can resolve conflicts);
+    /// a folder idea's copy takes the original's place, and the original goes to the Trash, with Undo.
+    func keep(_ idea: Idea) {
+        // A quick session has no original to keep it over.
+        guard let project = project(containing: idea.id), project.kind != .quick else { return }
+        let idea = current(idea)
+        if layout == .compare { layout = .grid }
+        if let branch = idea.branch, let base = project.baseBranch {
+            select(idea)
+            activate(idea)
+            guard let session = sessions[idea.id], session.isRunning else {
+                notice = Notice(
+                    message: String(
+                        localized:
+                            "Couldn't ask \(idea.agent.displayName) to merge “\(idea.title)”: its copy isn't ready."))
+                return
+            }
+            session.terminal.submit(
+                "Keep this idea: commit everything on \(branch), then merge it into \(base) in the main checkout "
+                    + "(git -C \(project.path.shellQuoted) merge \(branch)). Resolve any conflicts, then say when it's done."
+            )
+            Analytics.capture(.sessionKept(repo: true))
+            notice = Notice(
+                message: String(localized: "Asked \(idea.agent.displayName) to merge “\(idea.title)” into \(base)"))
+            return
+        }
+        do {
+            let original = try Copies.keep(idea, of: project)
+            sessions.removeValue(forKey: idea.id)?.stop()
+            update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            scheduleSave()
+            Analytics.capture(.sessionKept(repo: false))
+            offerUndo(
+                String(localized: "Kept “\(idea.title)”. The original is in the Trash."),
+                named: String(localized: "Keep Idea")
+            ) { [weak self] in
+                try Copies.undoKeep(idea, of: project, original: original)
+                self?.restore(idea, to: project.id)
+            }
+        } catch {
+            notice = Notice(message: error.localizedDescription)
+        }
+    }
+
+    /// Shows a notice with Undo and puts the same undo in Edit › Undo (⌘Z), so it outlasts the notice.
+    /// Whichever is used first runs it; the other is withdrawn.
+    private func offerUndo(_ message: String, named action: String, _ undo: @escaping () throws -> Void) {
+        let manager = NSApp.mainWindow?.undoManager
+        let token = UndoToken()
+        let run = { [weak self] in
+            do {
+                try undo()
+            } catch {
+                self?.notice = Notice(message: String(localized: "Couldn't undo. \(error.localizedDescription)"))
+            }
+        }
+        // UndoManager doesn't retain its targets, so the handler holds the token itself.
+        manager?.registerUndo(withTarget: token) { [token] _ in
+            withExtendedLifetime(token) { run() }
+        }
+        manager?.setActionName(action)
+        notice = Notice(message: message) { [weak manager] in
+            manager?.removeAllActions(withTarget: token)
+            run()
+        }
+    }
+
+    // MARK: Agents
+
+    func detectAgents() async {
+        agents = await AgentDetector.detect()
+        hasDetectedAgents = true
+        Analytics.activeToday(agents: agents.filter(\.isInstalled).map(\.agent))
+    }
+
+    /// Whether this session opens from the phone: its own choice, or the setting for new sessions.
+    func usesRemoteControl(_ idea: Idea) -> Bool {
+        idea.remoteControl ?? UserDefaults.standard.bool(forKey: SettingsKey.remoteControl)
+    }
+
+    /// A running Claude gets Claude's own `/remote-control`, typed in as soon as it's between turns with
+    /// nothing typed (D33). One that isn't running picks the change up when it starts.
+    func toggleRemoteControl(_ idea: Idea) {
+        let on = !usesRemoteControl(idea)
+        updateIdea(idea.id) { $0.remoteControl = on }
+        guard let running = sessions[idea.id]?.runningRemoteControl else { return }
+        if running == on {
+            remoteControlWaiting.remove(idea.id)
+        } else {
+            remoteControlWaiting.insert(idea.id)
+            switchIfWaiting(idea.id)
+        }
+    }
+
+    private func switchIfWaiting(_ ideaID: UUID) {
+        guard remoteControlWaiting.contains(ideaID), switchingRemoteControl[ideaID] == nil,
+            let session = sessions[ideaID], session.isBetweenTurns
+        else { return }
+        // The transcript is how the app sees Claude took it. Every Claude names its transcript in its
+        // first hook, so this is a session whose hooks never reached the app: restart it as before D33.
+        guard let transcript = transcripts[ideaID]?.file else {
+            // It resumes its conversation, or opens fresh if nothing was sent yet. A task not yet sent
+            // would be sent twice, so wait for it.
+            guard
+                session.sessionID != nil
+                    || project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID })?
+                        .task.isEmpty == true
+            else { return }
+            remoteControlWaiting.remove(ideaID)
+            session.restart { [weak self] in self?.launch(ideaID, resume: true) }
+            return
+        }
+        switchingRemoteControl[ideaID] = Task { await switchInPlace(ideaID, session: session, transcript: transcript) }
+    }
+
+    /// Types `/remote-control` into Claude and waits for its transcript to show the change. If it doesn't,
+    /// the button goes back to what Claude is doing and a notice says how to change it by hand. It never
+    /// restarts Claude: that redraws the conversation and stops anything Claude started.
+    private func switchInPlace(_ ideaID: UUID, session: IdeaSession, transcript: URL) async -> Bool {
+        defer {
+            switchingRemoteControl[ideaID] = nil
+            // The button may have been clicked again while this was typed.
+            if sessions[ideaID] === session, let running = session.runningRemoteControl,
+                let idea = project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID }),
+                usesRemoteControl(idea) != running
+            {
+                remoteControlWaiting.insert(ideaID)
+            }
+            switchIfWaiting(ideaID)
+        }
+        // Give a turn that just ended a moment to hand the prompt back.
+        try? await Task.sleep(for: .milliseconds(500))
+        guard sessions[ideaID] === session, let running = session.runningRemoteControl,
+            let idea = project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID })
+        else { return false }
+        let wanted = usesRemoteControl(idea)
+        guard running != wanted else {
+            remoteControlWaiting.remove(ideaID)
+            return true
+        }
+        let start = await Task.detached { ClaudeTranscript.remoteControl(in: transcript).end }.value
+        switch await session.typeRemoteControl(wanted) {
+        case .notYet:
+            return false
+        case .interrupted:
+            // The user has Claude's panel now. What they pick shows up in the transcript after their Return.
+            remoteControlWaiting.remove(ideaID)
+            updateIdea(ideaID) { $0.remoteControl = running }
+            return false
+        case .sent:
+            remoteControlWaiting.remove(ideaID)
+        }
+        // Claude records the change within a second or so.
+        var seen: Bool?
+        var looks = 0
+        while seen != wanted, looks < 10 {
+            looks += 1
+            try? await Task.sleep(for: .milliseconds(500))
+            guard sessions[ideaID] === session, session.isRunning else { return false }
+            seen =
+                await Task.detached { ClaudeTranscript.remoteControl(in: transcript, from: start) }.value.isOn ?? seen
+        }
+        if let seen { session.remoteControlChanged(seen) }
+        if seen == wanted { return true }
+        // Show what Claude is really doing, unless the user has clicked again meanwhile.
+        if usesRemoteControl(idea) == wanted { updateIdea(ideaID) { $0.remoteControl = seen ?? running } }
+        notice = Notice(
+            message: wanted
+                ? String(
+                    localized:
+                        "Remote Control didn't turn on in “\(idea.title)”. Type /remote-control there to turn it on.")
+                : String(
+                    localized:
+                        "Remote Control didn't turn off in “\(idea.title)”. Type /remote-control there to turn it off.")
+        )
+        return false
+    }
+
+    private var launchOptions: LaunchOptions {
+        let defaults = UserDefaults.standard
+        return LaunchOptions(
+            remoteControl: defaults.bool(forKey: SettingsKey.remoteControl),
+            skipPermissions: defaults.bool(forKey: SettingsKey.skipPermissions), appName: AppInfo.name)
+    }
+
+    private func launch(_ ideaID: UUID, resume: Bool) {
+        guard let project = project(containing: ideaID), var idea = project.ideas.first(where: { $0.id == ideaID }),
+            let session = sessions[ideaID]
+        else { return }
+        if needsTrust(idea) {
+            if !awaitingTrust.contains(where: { $0.ideaID == ideaID }) { awaitingTrust.append((ideaID, resume)) }
+            return
+        }
+        idea.sessionID = session.sessionID
+        remoteControlWaiting.remove(ideaID)
+        var options = launchOptions
+        options.remoteControl = usesRemoteControl(idea)
+        // The setting is for new sessions: once one starts, it keeps its own choice.
+        if idea.agent == .claude, idea.remoteControl == nil {
+            updateIdea(ideaID) { $0.remoteControl = options.remoteControl }
+        }
+        let plan = AgentLauncher.plan(for: idea, in: project, resume: resume, options: options, paths: paths)
+        session.start(
+            plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl)
+    }
+
+    /// Claude asks "Do you trust this folder?" in every new copy unless a folder above it is trusted.
+    /// Harmonic's own folder holds every worktree and quick session, so one answer covers them all.
+    private func needsTrust(_ idea: Idea) -> Bool {
+        idea.agent == .claude && !asksTrustPerSession && idea.copyPath.hasPrefix(paths.root.path + "/")
+            && !ClaudeTrust.isTrusted(idea.copyPath)
+    }
+
+    /// Claude has its answer, or the user will answer in each session: start the sessions held back.
+    func finishTrust(askingPerSession: Bool) {
+        if askingPerSession { asksTrustPerSession = true }
+        let waiting = awaitingTrust
+        awaitingTrust = []
+        for (ideaID, resume) in waiting { launch(ideaID, resume: resume) }
+    }
+
+    @discardableResult
+    private func makeSession(for idea: Idea) -> IdeaSession {
+        let session = IdeaSession(idea: idea)
+        session.onSave = { [weak self] in self?.scheduleSave() }
+        session.onStatusChange = { [weak self] in self?.statusChanged(session) }
+        session.onClear = { [weak self] in self?.switchIfWaiting(idea.id) }
+        session.onClaudeSubmit = { [weak self] in self?.followRename(idea.id) }
+        sessions[idea.id] = session
+        return session
+    }
+
+    private func restore(_ idea: Idea, to projectID: UUID) {
+        update(projectID) { $0.ideas.append(idea) }
+        makeSession(for: idea)
+        select(idea)
+        scheduleSave()
+    }
+
+    /// The Dock badge counts ideas that need you; the Dock icon bounces once when one starts to.
+    private func statusChanged(_ session: IdeaSession) {
+        let waiting = sessions.values.filter { $0.status == .needsYou }.count
+        NSApp.dockTile.badgeLabel = waiting > 0 ? "\(waiting)" : nil
+        if session.status == .needsYou, !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        switchIfWaiting(session.ideaID)
+    }
+
+    // MARK: Hooks
+
+    private func clearInbox() {
+        let files =
+            (try? FileManager.default.contentsOfDirectory(at: paths.inbox, includingPropertiesForKeys: nil)) ?? []
+        for file in files { try? FileManager.default.removeItem(at: file) }
+    }
+
+    private func listenToHooks() {
+        let inbox = paths.inbox
+        hooksTask = Task { [weak self] in
+            for await files in FolderWatcher.changes(in: inbox) {
+                for file in files {
+                    guard let event = HookEvent.take(file) else { continue }
+                    self?.sessions[event.ideaID]?.handle(event.kind)
+                    if let path = event.transcriptPath { self?.watchTranscript(URL(filePath: path), of: event.ideaID) }
+                    if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
+                    if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }
+                }
+            }
+        }
+    }
+
+    /// A session started without a task is named after the first thing you ask its agent (D28).
+    private func nameBlankSession(_ ideaID: UUID, from prompt: String) {
+        guard let idea = project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID }), idea.task.isEmpty,
+            idea.title == IdeaNamer.blankTitle
+        else { return }
+        let quickTitle = IdeaNamer.quickTitle(for: prompt)
+        updateIdea(ideaID) { $0.title = quickTitle }
+        Task {
+            guard let name = await IdeaNamer.title(for: prompt),
+                // Never over a name the user gave with /rename while this was on its way.
+                self.project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID })?.title == quickTitle
+            else { return }
+            updateIdea(ideaID) { $0.title = name }
+        }
+    }
+
+    /// A new or resumed session names its transcript: read all of it once, for a name given while the
+    /// app wasn't watching.
+    private func watchTranscript(_ file: URL, of ideaID: UUID) {
+        guard transcripts[ideaID]?.file != file else { return }
+        transcripts[ideaID] = (file, 0)
+        followRename(ideaID, after: [.zero])
+    }
+
+    /// A session's tab takes the name the user gave it with Claude's `/rename`, and its Remote Control
+    /// button follows `/remote-control`. Neither command reaches a hook, so after each Return the app
+    /// reads what Claude has added to the transcript since its last look. The app has no rename of its
+    /// own, so Claude's name always wins.
+    private func followRename(_ ideaID: UUID, after delays: [Duration] = [.seconds(1), .seconds(4)]) {
+        guard transcripts[ideaID] != nil else { return }
+        Task {
+            for delay in delays {
+                try? await Task.sleep(for: delay)
+                guard let (file, end) = transcripts[ideaID] else { return }
+                let found = await Task.detached { ClaudeTranscript.changes(in: file, from: end) }.value
+                // The file may have changed: a /clear starts a new transcript.
+                guard transcripts[ideaID]?.file == file else { return }
+                transcripts[ideaID] = (file, found.end)
+                // The first look reads the whole transcript, where Remote Control is history.
+                if end > 0, let isOn = found.remoteControl { followRemoteControl(isOn, in: ideaID) }
+                guard var name = found.title, let project = project(containing: ideaID),
+                    let idea = project.ideas.first(where: { $0.id == ideaID })
+                else { continue }
+                // Sessions started before D30 have "project · title" saved as their Remote Control name.
+                let legacy = "\(project.name) · "
+                if name.hasPrefix(legacy), name.count > legacy.count { name.removeFirst(legacy.count) }
+                if idea.title != name { updateIdea(ideaID) { $0.title = name } }
+            }
+        }
+    }
+
+    /// The user typed `/remote-control` themselves, or picked in Claude's panel: the button follows.
+    private func followRemoteControl(_ isOn: Bool, in ideaID: UUID) {
+        guard switchingRemoteControl[ideaID] == nil, let session = sessions[ideaID],
+            let idea = project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID })
+        else { return }
+        session.remoteControlChanged(isOn)
+        if remoteControlWaiting.contains(ideaID) {
+            if usesRemoteControl(idea) == isOn { remoteControlWaiting.remove(ideaID) }
+        } else if usesRemoteControl(idea) != isOn {
+            updateIdea(ideaID) { $0.remoteControl = isOn }
+        }
+    }
+
+    // MARK: Saving
+
+    private func load() {
+        guard FileManager.default.fileExists(atPath: paths.library.path) else { return }
+        do {
+            let file = try LibraryFile.decode(Data(contentsOf: paths.library))
+            projects = file.projects
+            let cutoff = Date.now.addingTimeInterval(-ClosedIdea.keptFor)
+            closedIdeas = Array(file.closed.filter { $0.closedAt >= cutoff }.prefix(ClosedIdea.limit))
+            forget(file.closed.filter { closed in !closedIdeas.contains { $0.id == closed.id } })
+        } catch {
+            canSave = false
+            notice = Notice(
+                message: String(
+                    localized: "Couldn't read your library, so \(AppInfo.name) won't change it. \(error.localizedDescription)")
+            )
+            return
+        }
+        scope = (openProjects.first ?? projects.first).map { .project($0.id) }
+        for idea in projects.flatMap(\.ideas) { makeSession(for: idea) }
+    }
+
+    /// Writes are batched: 300 ms after the last change.
+    func scheduleSave() {
+        guard canSave else { return }
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            save()
+        }
+    }
+
+    private func save() {
+        let snapshot = projects.map { project in
+            var project = project
+            project.ideas = project.ideas.map(current)
+            return project
+        }
+        do {
+            try LibraryFile(projects: snapshot, closed: closedIdeas).write(to: paths.library)
+        } catch {
+            notice = Notice(message: String(localized: "Couldn't save your library. \(error.localizedDescription)"))
+        }
+    }
+
+    // MARK: Helpers
+
+    /// An idea with its live session's state folded in, for saving and for undo.
+    private func current(_ idea: Idea) -> Idea {
+        guard let session = sessions[idea.id] else { return idea }
+        var idea = idea
+        idea.sessionID = session.sessionID
+        idea.result = session.result?.storedValue
+        idea.locksResult = session.locksResult ? true : nil
+        return idea
+    }
+
+    func project(containing ideaID: UUID) -> Project? {
+        projects.first { $0.ideas.contains { $0.id == ideaID } }
+    }
+
+    private func update(_ projectID: UUID, _ change: (inout Project) -> Void) {
+        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        change(&projects[index])
+    }
+
+    private func updateIdea(_ ideaID: UUID, _ change: (inout Idea) -> Void) {
+        guard let project = project(containing: ideaID) else { return }
+        update(project.id) { project in
+            guard let index = project.ideas.firstIndex(where: { $0.id == ideaID }) else { return }
+            change(&project.ideas[index])
+        }
+        scheduleSave()
+    }
+}
+
+/// Identifies one undo action, so the notice's Undo button can withdraw it from Edit › Undo.
+private final class UndoToken {}
+
+/// UserDefaults keys, shared by the Settings window and the library.
+enum SettingsKey {
+    static let defaultAgent = "defaultAgent"
+    static let remoteControl = "remoteControl"
+    static let skipPermissions = "skipPermissions"
+    /// Anonymous usage counts (D29): on unless turned off in Settings.
+    static let shareUsage = "shareUsage"
+
+    static func register() {
+        UserDefaults.standard.register(defaults: [
+            defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
+        ])
+    }
+}

@@ -1,0 +1,6 @@
+// Debug builds: the same name and identity as Release, but never the updates site or the analytics
+// key, so local builds don't update themselves or send counts (D29).
+#include "Brand.xcconfig"
+
+UPDATES_HOST =
+ANALYTICS_KEY =

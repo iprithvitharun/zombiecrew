@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harmonic design system: components</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes dcpulse{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+</helmet>
+<div style="width:1600px;height:1000px;box-sizing:border-box;padding:44px 48px 36px;background:#f2f2f5;color:#1d1d1f;font-family:'Inter',system-ui,sans-serif;display:flex;flex-direction:column;gap:22px">
+
+<header style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<span style="font-size:13px;font-weight:600;color:#6e6e73">Harmonic · native Mac · Liquid Glass</span>
+<h1 style="margin:0;font-size:40px;line-height:1.05;font-weight:700;letter-spacing:-0.03em">Design system: components</h1>
+</div>
+<span style="font-size:13px;color:#6e6e73">Built from the foundations only. System controls wherever one exists.</span>
+</header>
+
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:20px">
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">StatusDot</h2><span style="font-size:12px;color:#6e6e73">8 pt · D9</span></div>
+<div style="display:flex;flex-direction:column;gap:12px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:8px;height:8px;border-radius:50%;background:#8e8e93;animation:dcpulse 1.2s ease-in-out infinite;flex-shrink:0"></span><span style="font-size:13px;font-weight:600;width:84px">Working</span><span style="font-size:12px;color:#6e6e73">Pulses. The only thing that moves.</span></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:8px;height:8px;border-radius:50%;background:#ff9500;flex-shrink:0"></span><span style="font-size:13px;font-weight:600;width:84px">Needs you</span><span style="font-size:12px;color:#6e6e73">Plus an orange ring on its tab.</span></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:8px;height:8px;border-radius:50%;background:#34c759;flex-shrink:0"></span><span style="font-size:13px;font-weight:600;width:84px">Done</span><span style="font-size:12px;color:#6e6e73">The result is ready to look at.</span></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:8px;height:8px;border-radius:50%;background:#ff3b30;flex-shrink:0"></span><span style="font-size:13px;font-weight:600;width:84px">Failed</span><span style="font-size:12px;color:#6e6e73">The agent stopped with an error.</span></div>
+<div style="display:flex;align-items:center;gap:10px"><span style="width:8px;height:8px;border-radius:50%;box-sizing:border-box;border:1.5px solid #c7c7cc;flex-shrink:0"></span><span style="font-size:13px;font-weight:600;width:84px">Idle</span><span style="font-size:12px;color:#6e6e73">Hollow, so it reads without colour.</span></div>
+</div>
+<p style="margin:auto 0 0;font-size:12px;line-height:1.5;color:#6e6e73">Colour, shape and word always travel together, so status survives colour blindness, Increase Contrast and VoiceOver.</p>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">IdeaTabStrip</h2><span style="font-size:12px;color:#6e6e73">chrome glass</span></div>
+<div style="flex:1;border-radius:16px;background:linear-gradient(160deg,#e9eef8,#f7e9e4 60%,#efe6f5);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px">
+<div style="display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px;background:rgba(255,255,255,0.58);-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);border:1px solid rgba(255,255,255,0.8);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 8px 28px rgba(0,0,0,0.1),0 1px 2px rgba(0,0,0,0.08);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;font-size:13px">
+<span style="display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:999px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.12);font-weight:600"><span style="width:8px;height:8px;border-radius:50%;background:#34c759"></span>Punchier hero</span>
+<span style="display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:999px;box-shadow:inset 0 0 0 1.5px #ff9500"><span style="width:8px;height:8px;border-radius:50%;background:#ff9500"></span>Pricing table</span>
+<span style="display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:999px"><span style="width:8px;height:8px;border-radius:50%;background:#8e8e93;animation:dcpulse 1.2s ease-in-out infinite"></span>Dark theme</span>
+<span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;color:#3a3a3c"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></span>
+</div>
+<span style="font-size:12px;color:#6e6e73">Selected tab: white fill + bodyStrong. Needs you: the ring.</span>
+</div>
+<div style="display:flex;gap:16px;font-size:12px;color:#6e6e73"><span><b style="color:#1d1d1f;font-weight:600">gap</b> xxs 2</span><span><b style="color:#1d1d1f;font-weight:600">inset</b> xs 4</span><span><b style="color:#1d1d1f;font-weight:600">select</b> snappy 0.22 s</span></div>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">ProjectRow + ProjectGlyph</h2><span style="font-size:12px;color:#6e6e73">sidebar</span></div>
+<div style="flex:1;border-radius:16px;background:#f5f5f7;padding:12px 10px;display:flex;flex-direction:column;gap:2px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif">
+<span style="font-size:11px;font-weight:600;color:#6e6e73;padding:4px 10px 6px">Projects</span>
+<div style="display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px;background:rgba(0,0,0,0.07)"><span style="color:#007aff;display:flex"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg></span><span style="font-size:13px;font-weight:600;flex:1">meal-planner</span><span style="display:flex;gap:3px"><span style="width:6px;height:6px;border-radius:50%;background:#34c759"></span><span style="width:6px;height:6px;border-radius:50%;background:#ff9500"></span><span style="width:6px;height:6px;border-radius:50%;background:#8e8e93;animation:dcpulse 1.2s ease-in-out infinite"></span></span></div>
+<div style="display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px"><span style="color:#5856d6;display:flex"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"></path></svg></span><span style="font-size:13px;flex:1">trip-video</span><span style="display:flex;gap:3px"><span style="width:6px;height:6px;border-radius:50%;background:#34c759"></span></span></div>
+<div style="display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px"><span style="color:#30b0c7;display:flex"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"></path><path d="M3 7l9 5 9-5M12 12v10"></path></svg></span><span style="font-size:13px;flex:1">desk-organizer</span></div>
+<div style="display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px"><span style="color:#ff2d55;display:flex"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6M8 13h8M8 17h5"></path></svg></span><span style="font-size:13px;flex:1">pitch-deck</span></div>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#6e6e73">Kind symbol in the project’s hue. One small dot per idea, so the sidebar answers “what needs me?” without opening anything.</p>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">ResultAccessory</h2><span style="font-size:12px;color:#6e6e73">media glass over the result</span></div>
+<div style="flex:1;position:relative;border-radius:16px;overflow:hidden;background:linear-gradient(180deg,#26285e,#7b4a7a 55%,#e7775a)">
+<svg aria-hidden="true" viewBox="0 0 1000 400" preserveAspectRatio="none" style="position:absolute;left:0;bottom:0;width:100%;height:50%"><polygon points="0,400 0,210 120,150 230,200 360,90 470,170 600,110 720,190 850,120 1000,180 1000,400" fill="#3a2a4a" opacity="0.7"></polygon><polygon points="0,400 0,290 150,240 300,300 420,230 560,290 700,250 860,310 1000,260 1000,400" fill="#1e1a2e"></polygon></svg>
+<div style="position:absolute;left:12px;right:12px;bottom:12px;display:flex;align-items:center;gap:10px;height:36px;padding:0 6px 0 14px;border-radius:999px;background:rgba(20,20,30,0.18);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,0.28);box-shadow:inset 0 1px 0 rgba(255,255,255,0.35),0 6px 20px rgba(0,0,0,0.25);color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif">
+<span style="width:8px;height:8px;border-radius:50%;background:#34c759;flex-shrink:0"></span><span style="font-size:13px;font-weight:600">Done</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:12px;opacity:0.8;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">intro-v2.mp4</span>
+<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,0.14)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z"></path></svg></span>
+<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,0.14)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span>
+</div>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#6e6e73">Clear glass so the video stays the hero, with a dimming layer under the text for contrast. 12 pt from the result’s edge.</p>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">NewIdeaPopover + KeyCap</h2><span style="font-size:12px;color:#6e6e73">system popover</span></div>
+<div style="flex:1;border-radius:16px;background:#f5f5f7;display:flex;align-items:center;justify-content:center;padding:12px">
+<div style="width:300px;border-radius:14px;background:rgba(255,255,255,0.86);border:1px solid rgba(0,0,0,0.08);box-shadow:0 12px 36px rgba(0,0,0,0.14);padding:12px;display:flex;flex-direction:column;gap:8px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif">
+<div style="height:30px;border-radius:7px;background:#ffffff;border:1px solid #d1d1d6;box-shadow:0 0 0 3px rgba(0,122,255,0.25);display:flex;align-items:center;padding:0 9px;font-size:13px;color:#1d1d1f">Add a pricing table with three plans</div>
+<span style="font-size:11px;font-weight:600;color:#6e6e73;padding-top:2px">Agent</span>
+<div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:7px;background:#007aff;color:#ffffff"><span style="font-size:13px;flex:1">Claude Code</span><span style="display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,0.5);font-family:'SF Mono',ui-monospace,monospace;font-size:11px">1</span></div>
+<div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:7px"><span style="font-size:13px;flex:1">Codex</span><span style="display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:6px;box-shadow:inset 0 0 0 1px #d1d1d6;font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#6e6e73">2</span></div>
+<div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:7px;color:#aeaeb2"><span style="font-size:13px;flex:1">DeepSeek · not installed</span><span style="display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:6px;box-shadow:inset 0 0 0 1px #e5e5ea;font-family:'SF Mono',ui-monospace,monospace;font-size:11px">3</span></div>
+<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px"><span style="display:inline-flex;align-items:center;height:26px;padding:0 13px;border-radius:999px;background:#007aff;color:#ffffff;font-size:13px;font-weight:600">Start idea</span></div>
+</div>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#6e6e73">⌘T opens it, typing starts the task, 1–3 picks the agent, Return starts. Never more than one decision.</p>
+</section>
+
+<section style="background:#1c1c1e;color:#f5f5f7;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Same names in code</h2><span style="font-size:12px;color:#98989d">HarmonicDesign · Swift</span></div>
+<pre style="margin:0;flex:1;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:12.5px;line-height:1.6;color:#e5e5ea;white-space:pre;overflow:hidden"><span style="color:#fc5fa3">HStack</span>(spacing: <span style="color:#67b7a4">Spacing</span>.s) {
+    <span style="color:#fc5fa3">StatusDot</span>(.needsYou)
+    <span style="color:#fc5fa3">Text</span>(<span style="color:#fc6a5d">"Needs you"</span>).textStyle(.bodyStrong)
+    <span style="color:#fc5fa3">Text</span>(detail).textStyle(.detail)
+}
+.padding(.horizontal, <span style="color:#67b7a4">Spacing</span>.m)
+.glassEffect(.regular, in: .capsule)
+.animation(<span style="color:#67b7a4">Motion</span>.select, value: status)
+
+<span style="color:#7f8c98">// A failing test, not a review comment,</span>
+<span style="color:#7f8c98">// stops a hue from meaning a status.</span>
+<span style="color:#fc5fa3">@Test</span> <span style="color:#d0a8ff">func</span> huesAvoidStatusColours()</pre>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#98989d">Every swatch on these boards is a token in HarmonicDesign, shown live in the app’s Gallery window (⌥⌘G).</p>
+</section>
+
+</div>
+
+<footer style="display:flex;justify-content:space-between;gap:16px;font-size:13px;font-weight:500;color:#3a3a3c">
+<span>System button styles only: .glass, .glassProminent, .borderless</span><span style="color:#c7c7cc">·</span><span>Undo instead of “Are you sure?”</span><span style="color:#c7c7cc">·</span><span>Empty states use ContentUnavailableView</span>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

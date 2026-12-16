@@ -1,0 +1,44 @@
+# ZombieCrew
+
+A Mac app that runs a crew of coding agents side by side. Each session is a live terminal running Claude Code or Codex, in its own copy of your project, and you see them all at once.
+
+- **A grid of live terminals**, built on Ghostty's terminal engine ([libghostty](https://github.com/iprithvitharun/libghostty-spm)).
+- **Every session gets its own copy** of the project: a git worktree for a repository, an APFS clone for any other folder. Agents never trip over each other.
+- **⌘T** starts a session. **⌘J** jumps to the next one that needs you.
+- **Compare** results and keep the one you like.
+- **Remote Control** per session, so you can check on an agent from your phone.
+- **Pinned board**: pin sessions from any project into one view.
+
+## Requirements
+
+- macOS 26 or later
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) installed and signed in
+
+## Build from source
+
+```sh
+brew install xcodegen
+cd mac
+xcodegen                 # generates ZombieCrew.xcodeproj from project.yml
+open ZombieCrew.xcodeproj
+```
+
+Build and run the **ZombieCrew** scheme. Package tests run with `cd mac/Packages && swift test`.
+
+Local builds sign with the maintainer's Developer ID (see `mac/project.yml`). To build on your own Mac, set `CODE_SIGN_IDENTITY` to `-` (ad hoc) or to your own identity and `DEVELOPMENT_TEAM` to your team.
+
+## How it's organised
+
+| Folder | What's in it |
+|---|---|
+| `mac/App` | The app: scenes, views and the model that ties them together |
+| `mac/Packages` | `HarmonicCore` (models, paths), `AgentKit` (agents and terminals), `Workspace` (worktrees and clones), `ResultKit` (results), `HarmonicDesign` (design system) |
+| `mac/Config` | The name, bundle id, update feed and analytics key, in one file (`Brand.xcconfig`) |
+| `mac/scripts/release.sh` | Build, sign, notarize, publish the update and make the GitHub release |
+| `docs` | Architecture, design system, decisions (D1 onwards) and the devlog |
+
+The modules still carry the project's working name, Harmonic.
+
+## Updates
+
+Installed copies check `https://zombiecrew-updates.netlify.app/latest.json` and install a newer version when you quit. They only accept a download signed by the same Developer ID team.

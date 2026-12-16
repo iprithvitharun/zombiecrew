@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harmonic: framework and architecture</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width:1600px;height:1000px;box-sizing:border-box;padding:44px 48px 36px;background:#f2f2f5;color:#1d1d1f;font-family:'Inter',system-ui,sans-serif;display:flex;flex-direction:column;gap:22px">
+
+<header style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<span style="font-size:13px;font-weight:600;color:#6e6e73">Harmonic · Swift 6 · SwiftUI · macOS 26+</span>
+<h1 style="margin:0;font-size:40px;line-height:1.05;font-weight:700;letter-spacing:-0.03em">Framework and architecture</h1>
+</div>
+<span style="font-size:13px;color:#6e6e73">One package, five modules, one outside dependency.</span>
+</header>
+
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:20px">
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Modules</h2><span style="font-size:12px;color:#6e6e73">dependencies only point down · D13</span></div>
+<div style="flex:1;position:relative">
+<svg aria-hidden="true" viewBox="0 0 760 330" preserveAspectRatio="xMidYMid meet" style="position:absolute;inset:0;width:100%;height:100%" fill="none">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#aeaeb2"></path></marker></defs>
+<path d="M380 66 L95 140" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M380 66 L270 140" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M380 66 L450 140" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M380 66 L665 140" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M95 196 L330 262" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M270 196 L362 262" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M450 196 L400 262" stroke="#aeaeb2" stroke-width="1.5" marker-end="url(#arr)"></path>
+<path d="M543 168 L576 168" stroke="#aeaeb2" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr)"></path>
+
+<rect x="270" y="14" width="220" height="52" rx="14" fill="#1c1c1e"></rect>
+<text x="380" y="38" text-anchor="middle" font-family="Inter,sans-serif" font-size="15" font-weight="700" fill="#ffffff">App</text>
+<text x="380" y="56" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#c7c7cc">scenes, windows, the Gallery</text>
+
+<rect x="10" y="140" width="170" height="56" rx="14" fill="#ffffff" stroke="#d1d1d6"></rect>
+<text x="95" y="164" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#1d1d1f">AgentKit</text>
+<text x="95" y="182" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#6e6e73">detect, launch, hooks</text>
+
+<rect x="195" y="140" width="150" height="56" rx="14" fill="#ffffff" stroke="#d1d1d6"></rect>
+<text x="270" y="164" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#1d1d1f">Workspace</text>
+<text x="270" y="182" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#6e6e73">copies, keep one</text>
+
+<rect x="360" y="140" width="180" height="56" rx="14" fill="#ffffff" stroke="#d1d1d6"></rect>
+<text x="450" y="164" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#1d1d1f">ResultKit</text>
+<text x="450" y="182" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#6e6e73">web, video, 3D, Quick Look</text>
+
+<rect x="580" y="140" width="170" height="56" rx="14" fill="#eaf2ff" stroke="#007aff"></rect>
+<text x="665" y="164" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#0a58ca">HarmonicDesign</text>
+<text x="665" y="182" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#0a58ca">tokens, components</text>
+
+<rect x="250" y="262" width="260" height="56" rx="14" fill="#f5f5f7" stroke="#d1d1d6"></rect>
+<text x="380" y="286" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#1d1d1f">HarmonicCore</text>
+<text x="380" y="304" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#6e6e73">Project, Idea, library.json</text>
+</svg>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#6e6e73">HarmonicDesign imports nothing of ours, so every component renders in the Gallery with sample data and no app logic. The App maps domain types to display types.</p>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">How status reaches the screen</h2><span style="font-size:12px;color:#6e6e73">hooks, not output parsing · D16</span></div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px">
+<div style="display:flex;align-items:center;gap:12px"><span style="width:26px;height:26px;border-radius:50%;background:#f5f5f7;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0">1</span><div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:14px;font-weight:600">Agent CLI fires a hook</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">Stop · Notification · UserPromptSubmit · notify</span></div></div>
+<div style="width:1.5px;height:12px;background:#d1d1d6;margin-left:12px"></div>
+<div style="display:flex;align-items:center;gap:12px"><span style="width:26px;height:26px;border-radius:50%;background:#f5f5f7;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0">2</span><div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:14px;font-weight:600">HookServer actor receives it</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">127.0.0.1, random port, token per launch</span></div></div>
+<div style="width:1.5px;height:12px;background:#d1d1d6;margin-left:12px"></div>
+<div style="display:flex;align-items:center;gap:12px"><span style="width:26px;height:26px;border-radius:50%;background:#f5f5f7;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0">3</span><div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:14px;font-weight:600">IdeaSession updates on the main actor</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">@MainActor @Observable</span></div></div>
+<div style="width:1.5px;height:12px;background:#d1d1d6;margin-left:12px"></div>
+<div style="display:flex;align-items:center;gap:12px"><span style="width:26px;height:26px;border-radius:50%;background:#fff4e5;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><span style="width:8px;height:8px;border-radius:50%;background:#ff9500"></span></span><div style="display:flex;flex-direction:column;gap:1px"><span style="font-size:14px;font-weight:600">Only the views that read it redraw</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">Observation tracks per property</span></div></div>
+</div>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Choices, and what lost</h2><span style="font-size:12px;color:#6e6e73">decisions.md</span></div>
+<div style="display:grid;grid-template-columns:150px 1fr 1fr;row-gap:14px;column-gap:14px;font-size:13px;align-items:baseline">
+<span style="font-size:11px;font-weight:600;color:#6e6e73"></span><span style="font-size:11px;font-weight:600;color:#6e6e73">Chose</span><span style="font-size:11px;font-weight:600;color:#6e6e73">Turned down</span>
+<span style="font-weight:600">UI</span><span>SwiftUI, AppKit where needed</span><span style="color:#8e8e93">Tauri, a VS Code fork, cmux</span>
+<span style="font-weight:600">State</span><span>Observation + actors</span><span style="color:#8e8e93">Combine, TCA, singletons</span>
+<span style="font-weight:600">Saving</span><span>library.json, versioned</span><span style="color:#8e8e93">SwiftData, Core Data</span>
+<span style="font-weight:600">Terminal</span><span>SwiftTerm</span><span style="color:#8e8e93">our own, libghostty for now</span>
+<span style="font-weight:600">Project file</span><span>project.yml (XcodeGen)</span><span style="color:#8e8e93">committed .xcodeproj</span>
+<span style="font-weight:600">Status</span><span>agent hooks</span><span style="color:#8e8e93">parsing terminal output</span>
+<span style="font-weight:600">Design source</span><span>Gallery window in the app</span><span style="color:#8e8e93">a separate Figma library</span>
+</div>
+</section>
+
+<section style="background:#1c1c1e;color:#f5f5f7;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Performance budgets</h2><span style="font-size:12px;color:#98989d">measured with OSSignposter · D20</span></div>
+<div style="flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-content:center">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">&lt;500<span style="font-size:15px;font-weight:600;color:#98989d"> ms</span></span><span style="font-size:12px;color:#98989d">Cold launch</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">&lt;50<span style="font-size:15px;font-weight:600;color:#98989d"> ms</span></span><span style="font-size:12px;color:#98989d">New idea tab visible</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">&lt;200<span style="font-size:15px;font-weight:600;color:#98989d"> ms</span></span><span style="font-size:12px;color:#98989d">APFS clone of a project</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">&lt;16<span style="font-size:15px;font-weight:600;color:#98989d"> ms</span></span><span style="font-size:12px;color:#98989d">Keystroke to glyph</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">&lt;200<span style="font-size:15px;font-weight:600;color:#98989d"> ms</span></span><span style="font-size:12px;color:#98989d">Warm launch</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">~0<span style="font-size:15px;font-weight:600;color:#98989d"> %</span></span><span style="font-size:12px;color:#98989d">CPU while idle</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">&lt;150<span style="font-size:15px;font-weight:600;color:#98989d"> MB</span></span><span style="font-size:12px;color:#98989d">Memory with 5 ideas</span></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">1</span><span style="font-size:12px;color:#98989d">Outside dependency</span></div>
+</div>
+</section>
+
+</div>
+
+<footer style="display:flex;justify-content:space-between;gap:16px;font-size:13px;font-weight:500;color:#3a3a3c">
+<span>Swift 6 strict concurrency</span><span style="color:#c7c7cc">·</span><span>Main-actor app, nonisolated packages</span><span style="color:#c7c7cc">·</span><span>No App Sandbox, hardened runtime</span><span style="color:#c7c7cc">·</span><span>Milestones M0 to M7</span>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

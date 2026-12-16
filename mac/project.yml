@@ -1,0 +1,88 @@
+# The whole Xcode project. Run `xcodegen` in this folder to generate ZombieCrew.xcodeproj (D17).
+name: ZombieCrew
+options:
+  bundleIdPrefix: app.zombiecrew
+  deploymentTarget:
+    macOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+
+# The name, bundle id, update feed and analytics key live in one file (D29).
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Brand.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    # The release script passes the real version and build number (scripts/release.sh).
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+packages:
+  HarmonicPackages:
+    path: Packages
+
+targets:
+  ZombieCrew:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+    # Folders dropped on the Dock icon, or opened with `open -a`, become projects.
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Folder
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: None
+            LSItemContentTypes: [public.folder]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Read by AppInfo, so no Swift file spells out the name or keys.
+        AppDataFolder: $(APP_DATA_FOLDER)
+        AnalyticsKey: $(ANALYTICS_KEY)
+        AnalyticsHost: $(ANALYTICS_HOST)
+        UpdatesHost: $(UPDATES_HOST)
+        SigningTeam: $(SIGNING_TEAM)
+        # Opening a folder by voice (D37). Recognition runs on the Mac.
+        NSMicrophoneUsageDescription: ZombieCrew listens when you click the microphone, so you can say which folder to open.
+        NSSpeechRecognitionUsageDescription: ZombieCrew turns what you say into text on this Mac to find the folder you name.
+    settings:
+      base:
+        PRODUCT_NAME: $(APP_NAME)
+        PRODUCT_MODULE_NAME: ZombieCrew
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: $(APP_NAME)
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Concurrency (D12): the app target is main-actor by default; packages stay nonisolated.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_STRICT_CONCURRENCY: complete
+        # Strings go through Localizable.xcstrings from day one.
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        # Hardened runtime, no App Sandbox (D18). Local builds are signed with the Developer ID too, so
+        # macOS sees every rebuild as the same app and keeps the folder access you gave it (D32).
+        # The release script signs again, with a timestamp, and notarizes (D29).
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: App/ZombieCrew.entitlements
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Developer ID Application"
+        DEVELOPMENT_TEAM: $(SIGNING_TEAM)
+    dependencies:
+      - package: HarmonicPackages
+        product: HarmonicDesign
+      - package: HarmonicPackages
+        product: HarmonicCore
+      - package: HarmonicPackages
+        product: AgentKit
+      - package: HarmonicPackages
+        product: Workspace
+      - package: HarmonicPackages
+        product: ResultKit
+    scheme: {}

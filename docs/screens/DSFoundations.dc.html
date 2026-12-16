@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harmonic design system: foundations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes dspulse{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+</helmet>
+<div style="width:1600px;height:1000px;box-sizing:border-box;padding:44px 48px 36px;background:#f2f2f5;color:#1d1d1f;font-family:'Inter',system-ui,sans-serif;display:flex;flex-direction:column;gap:22px">
+
+<header style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<span style="font-size:13px;font-weight:600;color:#6e6e73">Harmonic · native Mac · Liquid Glass</span>
+<h1 style="margin:0;font-size:40px;line-height:1.05;font-weight:700;letter-spacing:-0.03em">Design system: foundations</h1>
+</div>
+<span style="font-size:13px;color:#6e6e73">Every value has a reason. No value outside this sheet.</span>
+</header>
+
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:20px">
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Type</h2><span style="font-size:12px;color:#6e6e73">SF Pro, system text styles · D7</span></div>
+<div style="display:grid;grid-template-columns:84px 1fr auto;align-items:baseline;row-gap:14px;column-gap:14px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif">
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">title</span><span style="font-size:22px;font-weight:700;letter-spacing:-0.01em">Welcome to Harmonic</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">22 bold</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">heading</span><span style="font-size:15px;font-weight:600">Compare ideas</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">15 semibold</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">body</span><span style="font-size:13px">Punchier hero</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">13</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">bodyStrong</span><span style="font-size:13px;font-weight:600">Needs you</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">13 semibold</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">detail</span><span style="font-size:12px;color:#6e6e73">Claude is asking which plan to highlight</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">12 secondary</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">label</span><span style="font-size:11px;font-weight:600;color:#6e6e73">Projects</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">11 semibold</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">mono</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:12px">localhost:5173</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">12 mono</span>
+<span style="font-family:'Inter',sans-serif;font-size:11px;font-weight:600;color:#6e6e73">terminal</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:12px;line-height:1.25">claude --remote-control</span><span style="font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#8e8e93">12 / 1.25</span>
+</div>
+<p style="margin:auto 0 0;font-size:12px;line-height:1.5;color:#6e6e73">Six styles plus mono. No other sizes, no custom fonts. Changing numbers use tabular digits.</p>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Colour</h2><span style="font-size:12px;color:#6e6e73">semantic only · D6, D9</span></div>
+<div style="font-size:11px;font-weight:600;color:#6e6e73">Status: colour + shape + word</div>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif">
+<div style="display:flex;flex-direction:column;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#8e8e93;animation:dspulse 1.2s ease-in-out infinite"></span><span style="font-size:13px;font-weight:600">Working</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:10px;color:#8e8e93">secondary</span></div>
+<div style="display:flex;flex-direction:column;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#ff9500"></span><span style="font-size:13px;font-weight:600">Needs you</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:10px;color:#8e8e93">orange</span></div>
+<div style="display:flex;flex-direction:column;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#34c759"></span><span style="font-size:13px;font-weight:600">Done</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:10px;color:#8e8e93">green</span></div>
+<div style="display:flex;flex-direction:column;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#ff3b30"></span><span style="font-size:13px;font-weight:600">Failed</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:10px;color:#8e8e93">red</span></div>
+<div style="display:flex;flex-direction:column;gap:5px"><span style="width:8px;height:8px;border-radius:50%;box-sizing:border-box;border:1.5px solid #c7c7cc"></span><span style="font-size:13px;font-weight:600">Idle</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:10px;color:#8e8e93">tertiary</span></div>
+</div>
+<div style="font-size:11px;font-weight:600;color:#6e6e73;margin-top:4px">Project hues leave out orange, green and red</div>
+<div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px">
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#007aff"></span><span style="font-size:10px;color:#6e6e73">blue</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#5856d6"></span><span style="font-size:10px;color:#6e6e73">indigo</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#af52de"></span><span style="font-size:10px;color:#6e6e73">purple</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#ff2d55"></span><span style="font-size:10px;color:#6e6e73">pink</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#30b0c7"></span><span style="font-size:10px;color:#6e6e73">teal</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#32ade6"></span><span style="font-size:10px;color:#6e6e73">cyan</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#00c7be"></span><span style="font-size:10px;color:#6e6e73">mint</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px"><span style="width:28px;height:28px;border-radius:50%;background:#a2845e"></span><span style="font-size:10px;color:#6e6e73">brown</span></div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;margin-top:auto">
+<span style="display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap;height:30px;padding:0 15px;border-radius:999px;background:#007aff;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;font-size:13px;font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,0.35),0 4px 12px rgba(0,122,255,0.3)">Open a folder…</span>
+<span style="font-size:12px;line-height:1.45;color:#6e6e73">Accent: system blue on Multicolor, the user’s own accent otherwise. No brand colour in the chrome.</span>
+</div>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Materials</h2><span style="font-size:12px;color:#6e6e73">Liquid Glass · D8</span></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="height:150px;border-radius:16px;background:linear-gradient(135deg,#d6452e,#ff9a5a 55%,#ff6f91);display:flex;align-items:center;justify-content:center;overflow:hidden"><span style="padding:8px 16px;border-radius:999px;background:rgba(255,255,255,0.56);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:1px solid rgba(255,255,255,0.75);box-shadow:inset 0 1px 0 rgba(255,255,255,0.95),0 6px 18px rgba(0,0,0,0.14);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;font-size:13px;font-weight:600">chrome</span></div>
+<span style="font-size:13px;font-weight:600">chrome</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">Glass.regular</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="height:150px;border-radius:16px;background:linear-gradient(180deg,#26285e,#7b4a7a 55%,#e7775a);display:flex;align-items:center;justify-content:center;overflow:hidden"><span style="padding:8px 16px;border-radius:999px;background:rgba(255,255,255,0.16);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border:1px solid rgba(255,255,255,0.3);box-shadow:inset 0 1px 0 rgba(255,255,255,0.35);color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;font-size:13px;font-weight:600">media</span></div>
+<span style="font-size:13px;font-weight:600">media</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">Glass.clear</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="height:150px;box-sizing:border-box;border-radius:16px;background:#ffffff;border:1px solid #e5e5ea;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;font-size:13px;font-weight:600">content</div>
+<span style="font-size:13px;font-weight:600">content</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">opaque</span>
+</div>
+</div>
+<ul style="margin:auto 0 0;padding-left:16px;font-size:12px;line-height:1.55;color:#6e6e73">
+<li>Glass only on what floats: sidebar, toolbar, idea tabs, status bar, sheets.</li>
+<li>Never on content, never glass on glass, never tinted by hand.</li>
+</ul>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Space</h2><span style="font-size:12px;color:#6e6e73">4-point grid</span></div>
+<div style="display:grid;grid-template-columns:36px 1fr 28px;align-items:center;row-gap:16px;column-gap:12px">
+<span style="font-size:11px;font-weight:600;color:#6e6e73">xxs</span><span style="height:8px;width:8px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">2</span>
+<span style="font-size:11px;font-weight:600;color:#6e6e73">xs</span><span style="height:8px;width:16px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">4</span>
+<span style="font-size:11px;font-weight:600;color:#6e6e73">s</span><span style="height:8px;width:32px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">8</span>
+<span style="font-size:11px;font-weight:600;color:#6e6e73">m</span><span style="height:8px;width:48px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">12</span>
+<span style="font-size:11px;font-weight:600;color:#6e6e73">l</span><span style="height:8px;width:64px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">16</span>
+<span style="font-size:11px;font-weight:600;color:#6e6e73">xl</span><span style="height:8px;width:96px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">24</span>
+<span style="font-size:11px;font-weight:600;color:#6e6e73">xxl</span><span style="height:8px;width:128px;border-radius:2px;background:#007aff"></span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93;text-align:right">32</span>
+</div>
+<div style="margin-top:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600">Sidebar</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">236 (200–320)</span></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600">Agent panel</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">400 (320–560)</span></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600">Window</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">1280 × 800</span></div>
+</div>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Shape</h2><span style="font-size:12px;color:#6e6e73">continuous corners, always</span></div>
+<div style="flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:center">
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><span style="height:72px;display:flex;align-items:center"><span style="width:96px;height:32px;box-sizing:border-box;border-radius:999px;border:1.5px solid #007aff"></span></span><span style="font-size:13px;font-weight:600">control</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">Capsule</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><span style="height:72px;display:flex;align-items:center"><span style="width:96px;height:64px;box-sizing:border-box;border-radius:16px;border:1.5px solid #007aff"></span></span><span style="font-size:13px;font-weight:600">card</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">16</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><span style="height:72px;display:flex;align-items:center"><span style="width:32px;height:32px;box-sizing:border-box;border-radius:6px;border:1.5px solid #007aff"></span></span><span style="font-size:13px;font-weight:600">small</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">6</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><span style="height:72px;display:flex;align-items:center"><span style="width:96px;height:64px;box-sizing:border-box;border-radius:24px;border:1px solid #c7c7cc;padding:7px;display:flex"><span style="flex:1;border-radius:16px;border:1.5px solid #007aff"></span></span></span><span style="font-size:13px;font-weight:600">nested</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">Concentric</span></div>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#6e6e73">Controls are capsules. Anything nested in the window follows its corners. Only two fixed radii exist.</p>
+</section>
+
+<section style="background:#ffffff;border-radius:22px;padding:22px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><h2 style="margin:0;font-size:17px;font-weight:700;letter-spacing:-0.01em">Motion</h2><span style="font-size:12px;color:#6e6e73">two springs, one pulse · D10</span></div>
+<div style="flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="height:150px;border-radius:14px;background:#f5f5f7;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="116" height="72" viewBox="0 -12 120 92" fill="none"><path d="M0 78 H120" stroke="#d1d1d6" stroke-width="1"></path><path d="M0 4 H120" stroke="#d1d1d6" stroke-width="1" stroke-dasharray="3 3"></path><path d="M0 78 C14 78 18 -8 44 -2 S82 5 120 4" stroke="#007aff" stroke-width="2.5" stroke-linecap="round"></path></svg></div>
+<span style="font-size:13px;font-weight:600">select</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">snappy 0.22 s</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="height:150px;border-radius:14px;background:#f5f5f7;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="116" height="72" viewBox="0 -12 120 92" fill="none"><path d="M0 78 H120" stroke="#d1d1d6" stroke-width="1"></path><path d="M0 4 H120" stroke="#d1d1d6" stroke-width="1" stroke-dasharray="3 3"></path><path d="M0 78 C34 78 46 6 120 4" stroke="#007aff" stroke-width="2.5" stroke-linecap="round"></path></svg></div>
+<span style="font-size:13px;font-weight:600">layout</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">smooth 0.35 s</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="height:150px;border-radius:14px;background:#f5f5f7;display:flex;align-items:center;justify-content:center;gap:14px"><span style="width:14px;height:14px;border-radius:50%;background:#8e8e93;animation:dspulse 1.2s ease-in-out infinite"></span><svg aria-hidden="true" width="80" height="40" viewBox="0 0 80 40" fill="none"><path d="M0 6 C10 6 10 30 20 30 S30 6 40 6 S50 30 60 30 S70 6 80 6" stroke="#8e8e93" stroke-width="2" stroke-linecap="round"></path></svg></div>
+<span style="font-size:13px;font-weight:600">pulse</span><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:11px;color:#8e8e93">1.2 s · 1 → 0.35</span>
+</div>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.5;color:#6e6e73">Nothing else moves while agents work. No spinners. Reduce Motion: the dot holds still, morphs crossfade.</p>
+</section>
+
+</div>
+
+<footer style="display:flex;justify-content:space-between;gap:16px;font-size:13px;font-weight:500;color:#3a3a3c">
+<span>Native is the brand</span><span style="color:#c7c7cc">·</span><span>The result is the hero</span><span style="color:#c7c7cc">·</span><span>Calm while agents work</span><span style="color:#c7c7cc">·</span><span>Plain words</span><span style="color:#c7c7cc">·</span><span>Every token has a user</span>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

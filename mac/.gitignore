@@ -1,0 +1,10 @@
+# Generated from project.yml by XcodeGen (D17)
+*.xcodeproj/
+build/
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+
+# Release output (scripts/release.sh)
+dist/
