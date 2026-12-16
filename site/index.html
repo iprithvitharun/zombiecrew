@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZombieCrew: run a crew of coding agents on your Mac</title>
+<meta name="description" content="ZombieCrew runs Claude Code and Codex side by side on your Mac, each in its own live terminal and its own copy of your project.">
+<meta property="og:title" content="ZombieCrew: run a crew of coding agents">
+<meta property="og:description" content="Claude Code and Codex side by side, each in its own live terminal and its own copy of your project.">
+<meta property="og:image" content="assets/icon.png">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<div class="band-lime">
+  <header class="wrap top">
+    <a class="brand" href="./" aria-label="ZombieCrew home"><img src="assets/icon.png" width="40" height="40" alt="">ZombieCrew</a>
+    <nav class="nav" aria-label="Site">
+      <a href="docs/">Docs</a>
+      <a href="changelog/">Changelog</a>
+      <a class="mini" href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg">Download</a>
+    </nav>
+  </header>
+
+  <main class="wrap hero" id="top">
+    <div>
+      <h1 class="display">Run a crew of coding agents. <span>Keep the best work.</span></h1>
+      <p class="lede">ZombieCrew runs Claude Code and Codex side by side, each in its own live terminal and its own copy of your project. <kbd>⌘J</kbd> takes you to the one that needs you.</p>
+      <div class="cta-row">
+        <a class="btn" href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M5.5 8.8 10 13.2l4.5-4.4M4 17h12"/></svg>Download for Mac</a>
+        <span class="req">macOS 26 or later · free</span>
+      </div>
+    </div>
+
+    <div class="crew" role="img" aria-label="The ZombieCrew window: four agent sessions in a grid. Two are working, one is done and one, in orange, is asking for permission.">
+      <div class="crew-bar" aria-hidden="true">
+        <i></i><i></i><i></i>
+        <span class="t">meal-planner</span>
+        <span class="s">2 working · 1 needs you</span>
+      </div>
+      <div class="tiles" aria-hidden="true">
+        <div class="tile working">
+          <div class="tile-head">Calmer hero<small>● working</small></div>
+          <div><span class="dim">›</span> make the hero calmer</div>
+          <div class="dim">Editing src/Hero.tsx…</div>
+          <div><span class="ok">+14</span> <span class="ask">−22</span> <span class="dim">lines</span></div>
+          <div class="agent">claude</div>
+        </div>
+        <div class="tile needs">
+          <div class="tile-head">Bolder hero<small>◆ needs you</small></div>
+          <div><span class="dim">›</span> try a bolder hero</div>
+          <div class="ask">Run npm run dev?</div>
+          <div class="dim">1. Yes &nbsp;2. No</div>
+          <div class="agent">codex</div>
+        </div>
+        <div class="tile working">
+          <div class="tile-head">Story first<small>● working</small></div>
+          <div><span class="dim">›</span> lead with the story</div>
+          <div class="dim">Rewriting the intro <span class="cur"></span></div>
+          <div class="agent">claude</div>
+        </div>
+        <div class="tile done">
+          <div class="tile-head">One-pager<small>✓ done</small></div>
+          <div><span class="dim">›</span> squash it to one page</div>
+          <div class="ok">Built index.html ↗</div>
+          <div class="agent">claude</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<section class="band" aria-labelledby="what-title">
+  <div class="wrap">
+    <div class="band-head">
+      <h2 class="display" id="what-title">A crew, <em>not a queue.</em></h2>
+      <p>Start as many agents as you like. Each one works in its own copy of your project, and you watch them all at once.</p>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <span class="kicker">its own copy</span>
+        <h3>No agent trips over another</h3>
+        <p>A git worktree on its own branch for a repository, an APFS clone for any other folder. Compare the results and keep the one you like.</p>
+      </div>
+      <div class="card">
+        <span class="kicker warm">⌘J</span>
+        <h3>Jump to whoever needs you</h3>
+        <p>A soft light runs round a tile while its agent works. The edge turns orange when one is waiting on you.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Remote Control</span>
+        <h3>Check in from your phone</h3>
+        <p>Turn it on per Claude session and carry on the same conversation away from your desk.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">⌘T</span>
+        <h3>A new session in one line</h3>
+        <p>Type the task and press Return. ZombieCrew works out the project from what you typed.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Pinned</span>
+        <h3>One board for what matters now</h3>
+        <p>Pin sessions from any project and see them together, wherever they live.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">⇧⌘T</span>
+        <h3>Closed isn't gone</h3>
+        <p>Closed sessions come back for 30 days, with their files and their conversation.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band-paper" aria-labelledby="agents-title">
+  <div class="wrap split">
+    <div class="band-head">
+      <span class="kicker">Bring your own agent</span>
+      <h2 class="display" id="agents-title">Real agents, <em>real terminals.</em></h2>
+      <p>Each tile is the agent's own command-line tool, signed in with your own account, on Ghostty's terminal engine. And the agents can run the crew too.</p>
+      <div class="agents"><span>Claude Code</span><span>Codex</span><span>DeepSeek</span></div>
+    </div>
+    <div class="term">
+      <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Any session</span></div>
+<pre><code><span class="dim"># Every agent has the crew's command on its PATH</span>
+<span class="p">$</span> harmonic sessions
+<span class="p">$</span> harmonic new "try a dark mode for the hero"
+<span class="p">$</span> harmonic pin <span class="dim">SESSION</span>
+<span class="p">$</span> harmonic remote-control <span class="dim">SESSION</span> on
+
+<span class="dim"># Closing, keeping and typing into sessions</span>
+<span class="dim"># stay with you, at the Mac.</span></code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band band-ink" aria-labelledby="latest-title">
+  <div class="wrap">
+    <div class="band-head">
+      <span class="kicker">Changelog</span>
+      <h2 class="display" id="latest-title">Fresh from <em>the crypt.</em></h2>
+      <p>Every release, in plain words. The app updates itself when you quit.</p>
+    </div>
+    <!-- latest -->
+    <a class="more" href="changelog/">The full changelog →</a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span class="f-brand"><img src="assets/icon.png" width="24" height="24" alt="">ZombieCrew</span>
+    <span>Made by Prithvi, who also made <a href="https://zombiemac.netlify.app">ZombieMac</a>.</span>
+    <nav aria-label="Footer">
+      <a href="docs/">Docs</a>
+      <a href="changelog/">Changelog</a>
+      <a href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg">Download</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

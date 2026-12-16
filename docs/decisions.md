@@ -542,3 +542,18 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - Moving the data folder would break every existing session: worktrees, Claude's conversations (stored by folder path) and Claude's folder-trust answer all point into it.
 - **Rejected:**
   - Moving the old data folder on first launch (see Why), and copying the old app's settings (they were only window sizes).
+
+**D41 · Icon B1 and the ZombieMac-sibling website** (16 Dec 2026, follows D40)
+- **Decision:**
+  - The icon is ZombieMac's night sky and moon with a lime terminal window. Its face has ZombieMac's X eye and round eye, and the prompt `>_` is the mouth. `mac/scripts/make-icon.swift` draws it as an Icon Composer file (`App/Resources/AppIcon.icon`) in three layers, face, glass window and sky, plus a flat PNG for the website.
+  - The website (`site/`) looks like ZombieMac's: lime, ink, purple and cream, Bricolage Grotesque and JetBrains Mono, hard offset shadows. It has a home page, docs and a changelog. Download goes to the DMG on the updates site.
+  - `CHANGELOG.md` is the one place releases are written. `scripts/build-site.py` makes the changelog page and the home page's latest release from it, and the GitHub release uses the same notes. `release.sh` refuses a version with no section there.
+  - `scripts/deploy-site.sh` publishes the site between releases; `release.sh` runs it on every release.
+- **Why:**
+  - Prithvi picked icon B1 and site direction 2 from the options canvas (Codex concepts, 16 Dec). B1 came from Prithvi's own tweak of B: drop the stitched mouth and let the prompt be the mouth.
+  - Drawn in code, the icon stays crisp at every size and can be changed in one place. As layers, macOS lights it as Liquid Glass and draws the dark, clear and tinted looks itself.
+  - A changelog kept by hand drifts. One file feeding the site and GitHub can't.
+- **Rejected:**
+  - Shipping Codex's raster concept as the icon: it has the squircle and background baked in, and blurs at 16 px.
+  - Generating the changelog from git commits: commit messages are for developers, not for people deciding whether to update.
+- **Open:** the site leaves out GitHub links and "open source" until the repo is public; the domain zombiecrew.app isn't bought yet, so the site is at zombiecrew.netlify.app.

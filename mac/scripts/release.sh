@@ -2,7 +2,8 @@
 # Release from this Mac:  scripts/release.sh 0.2.0
 # The same steps as Token Receipt (D29): build, sign with the Developer ID, notarize and staple
 # the app, then the DMG; zip the app for the updater; upload the DMG, the zip and latest.json to
-# the updates site; deploy the website; commit VERSION, tag, push and make the GitHub release.
+# the updates site; deploy the website; commit VERSION, tag, push and make the GitHub release,
+# with that version's notes from CHANGELOG.md.
 # Uses the notary profile in the Keychain and the Netlify and GitHub logins, so no secrets leave
 # this Mac.
 #
@@ -34,6 +35,8 @@ fail() { echo "$*" >&2; exit 1; }
 
 # Check everything that can stop a release before changing anything.
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Give a version like 0.2.0."
+# The website's changelog and the GitHub release both come from CHANGELOG.md (D41).
+python3 scripts/build-site.py --notes "$VERSION" >/dev/null || exit 1
 if [ -z "$DRY" ]; then
     [ "$(git branch --show-current)" = "main" ] || fail "Switch to main first."
     [ -z "$(git status --porcelain)" ] || fail "Commit your changes first."
@@ -146,8 +149,8 @@ fi
 
 echo "== Publish"
 "${NETLIFY[@]}" deploy --prod --no-build --dir "$STAGE/updates" --site "$UPDATES_SITE" --message "Release v$VERSION"
-if [ -n "$WEBSITE_SITE" ] && [ -d ../site ]; then
-    "${NETLIFY[@]}" deploy --prod --no-build --dir ../site --site "$WEBSITE_SITE" --message "Release v$VERSION"
+if [ -n "$WEBSITE_SITE" ]; then
+    scripts/deploy-site.sh "Release v$VERSION"
 fi
 curl -fsS "$UPDATES_URL/latest.json" | grep -q "\"$VERSION\"" || fail "The updates site doesn't show $VERSION yet; check Netlify."
 
@@ -157,5 +160,6 @@ git commit -q -m "Release v$VERSION"
 git tag "v$VERSION"
 git push -q origin main "v$VERSION"
 GH_TOKEN="${GH_TOKEN:-$(gh auth token -u iprithvitharun)}" \
-    gh release create "v$VERSION" "$DMG" "$ZIP" --title "$APP_NAME v$VERSION" --generate-notes
+    gh release create "v$VERSION" "$DMG" "$ZIP" --title "$APP_NAME v$VERSION" \
+    --notes "$(python3 scripts/build-site.py --notes "$VERSION")"
 echo "Released v$VERSION"

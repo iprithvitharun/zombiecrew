@@ -59,6 +59,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_NAME)
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # The icon is an Icon Composer file drawn by scripts/make-icon.swift (D41).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Concurrency (D12): the app target is main-actor by default; packages stay nonisolated.
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES

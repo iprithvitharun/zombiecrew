@@ -34,7 +34,10 @@ Local builds sign with the maintainer's Developer ID (see `mac/project.yml`). To
 | `mac/App` | The app: scenes, views and the model that ties them together |
 | `mac/Packages` | `HarmonicCore` (models, paths), `AgentKit` (agents and terminals), `Workspace` (worktrees and clones), `ResultKit` (results), `HarmonicDesign` (design system) |
 | `mac/Config` | The name, bundle id, update feed and analytics key, in one file (`Brand.xcconfig`) |
-| `mac/scripts/release.sh` | Build, sign, notarize, publish the update and make the GitHub release |
+| `mac/scripts/release.sh` | Build, sign, notarize, publish the update and the website, and make the GitHub release |
+| `mac/scripts/make-icon.swift` | Draws the app icon (`mac/App/Resources/AppIcon.icon`) and the website's icon |
+| `site` | The website; `mac/scripts/deploy-site.sh` builds it with `CHANGELOG.md` and publishes it |
+| `CHANGELOG.md` | Every release, for the website and the GitHub releases |
 | `docs` | Architecture, design system, decisions (D1 onwards) and the devlog |
 
 The modules still carry the project's working name, Harmonic.

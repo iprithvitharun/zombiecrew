@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · ZombieCrew</title>
+<meta name="description" content="How to install ZombieCrew, start sessions, watch your crew, keep results and let agents run sessions of their own.">
+<link rel="icon" href="../assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<div class="band-lime">
+  <header class="wrap top">
+    <a class="brand" href="../" aria-label="ZombieCrew home"><img src="../assets/icon.png" width="40" height="40" alt="">ZombieCrew</a>
+    <nav class="nav" aria-label="Site">
+      <a href="./" aria-current="page">Docs</a>
+      <a href="../changelog/">Changelog</a>
+      <a class="mini" href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg">Download</a>
+    </nav>
+  </header>
+  <div class="wrap page-head">
+    <span class="kicker">Docs</span>
+    <h1 class="display">Get the crew working.</h1>
+    <p>Everything ZombieCrew does, from the first session to letting your agents start their own.</p>
+  </div>
+</div>
+
+<div class="wrap doc">
+  <nav class="toc" aria-label="On this page">
+    <b>On this page</b>
+    <a href="#install">Install</a>
+    <a href="#sessions">Sessions</a>
+    <a href="#copies">Copies</a>
+    <a href="#watching">Watching the crew</a>
+    <a href="#results">Results</a>
+    <a href="#remote">Remote Control</a>
+    <a href="#closing">Closing and reopening</a>
+    <a href="#voice">Open by voice</a>
+    <a href="#command">The crew command</a>
+    <a href="#keys">Keyboard shortcuts</a>
+    <a href="#updates">Updates and files</a>
+  </nav>
+
+  <article class="prose">
+    <section id="install">
+      <h2>Install</h2>
+      <ol>
+        <li><a href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg">Download ZombieCrew</a> and drag it to Applications. It needs macOS 26 or later.</li>
+        <li>Open it. The first screen lists Claude Code, Codex and DeepSeek, with an Install or Sign in button for any that aren't ready. You need at least one.</li>
+        <li>Open a project folder with <kbd>⌘O</kbd>, or drop one on the window. Any folder works: a repository, a website, a video project.</li>
+      </ol>
+      <p>ZombieCrew runs each agent's own command-line tool with your own account, so whatever plan or limits you have there apply here too.</p>
+    </section>
+
+    <section id="sessions">
+      <h2>Sessions</h2>
+      <p>A session is one agent working on one task, in its own terminal and its own copy of the project.</p>
+      <ul>
+        <li><kbd>⌘T</kbd> adds a session as a new tile, with a prompt line already focused. Type the task and press Return. Press Return on an empty line to open the agent and type to it directly; Esc cancels.</li>
+        <li>The project comes from what you type: "fix the footer in meal-planner" goes to meal-planner. A chip on the line shows the guess; click it only if it's wrong. Otherwise the session goes to the project you're looking at.</li>
+        <li><kbd>⌘N</kbd> starts a session with no project, in its own empty folder, for a question or a one-off script.</li>
+        <li>The agent is your Default agent from Settings. Press <kbd>⌃1</kbd>, <kbd>⌃2</kbd> or <kbd>⌃3</kbd> on the prompt line to pick another for one session.</li>
+        <li>Quit and reopen whenever you like: every agent picks up its own conversation where it left off.</li>
+      </ul>
+      <p>A Claude session takes the name you give it with Claude's <code>/rename</code>. Otherwise it's named after your first request.</p>
+    </section>
+
+    <section id="copies">
+      <h2>Copies</h2>
+      <p>Agents never work in your original folder, so they can't trip over each other or over you.</p>
+      <ul>
+        <li><strong>A repository</strong> gets a git worktree on a branch of its own.</li>
+        <li><strong>Any other folder</strong> gets an APFS clone, which takes no extra space until something changes.</li>
+      </ul>
+      <p>Claude Code asks whether you trust a folder the first time it sees one. ZombieCrew asks it once for the copies in its own folder, in a sheet where you answer Claude directly, instead of in every new session.</p>
+    </section>
+
+    <section id="watching">
+      <h2>Watching the crew</h2>
+      <p>The main view is a grid of every session's live terminal. Up to four stand side by side; more split into even rows. You can type into any of them.</p>
+      <ul>
+        <li><strong>Working:</strong> a soft light runs round the tile's edge.</li>
+        <li><strong>Needs you:</strong> the edge turns orange when the agent is waiting for you, for example to allow a command.</li>
+        <li><kbd>⌘J</kbd> jumps to the next session that needs you. <kbd>⌘K</kbd> finds any session or project by name. <kbd>⇧⌘]</kbd> and <kbd>⇧⌘[</kbd> step through sessions, and <kbd>⌘1</kbd> to <kbd>⌘9</kbd> pick one.</li>
+        <li>The window's subtitle sums up the sessions in view, like "2 working · 1 need you".</li>
+      </ul>
+      <h3>Pinned and All Sessions</h3>
+      <p>Pin a session with <kbd>⇧⌘P</kbd> or from its tile. <strong>Pinned</strong>, at the top of the sidebar, shows every pinned session from every project on one board. <strong>All Sessions</strong> shows them all.</p>
+    </section>
+
+    <section id="results">
+      <h2>Results</h2>
+      <p>When an agent makes something you can look at, like a page, a video or an image, it shows as a chip in the tile's header.</p>
+      <ul>
+        <li><kbd>⌘↩</kbd> focuses on one session: its terminal on the left, its result on the right. <kbd>⌥⌘I</kbd> shows or hides the result, and <kbd>⌘R</kbd> reloads it.</li>
+        <li><kbd>⇧⌘C</kbd> compares results side by side. Keep This One, in the Idea menu, keeps the one you like.</li>
+        <li>Under a video, <strong>Ask About This Frame</strong> saves the paused frame into the session's copy and types a line pointing the agent at it. <strong>Ask About the Whole Video</strong> saves a contact sheet of frames. Images get <strong>Ask About This Image</strong>. Nothing is sent until you add your question and press Return.</li>
+      </ul>
+    </section>
+
+    <section id="remote">
+      <h2>Remote Control</h2>
+      <p>Each Claude session can be opened from the Claude app on your phone, so you can carry on the same conversation away from your desk.</p>
+      <ul>
+        <li>It's on by default for new Claude sessions. Change that in Settings with <strong>Open Claude ideas from your phone</strong>.</li>
+        <li>Switch it for one session with the phone button in its tile, or in the Idea menu. The button is lit while it's on.</li>
+      </ul>
+    </section>
+
+    <section id="closing">
+      <h2>Closing and reopening</h2>
+      <p>Closing a session (<kbd>⇧⌘W</kbd>) stops its agent and moves its copy to the Trash, with Undo. It stays in Recently Closed for 30 days.</p>
+      <ul>
+        <li><kbd>⇧⌘T</kbd> reopens the last closed session, with its files and its conversation.</li>
+        <li><kbd>⌘K</kbd> searches closed sessions too, by title, project and task.</li>
+        <li>If the Trash was emptied, a repository session comes back on its own branch with its commits; a folder session gets a fresh copy.</li>
+      </ul>
+    </section>
+
+    <section id="voice">
+      <h2>Open a folder by voice</h2>
+      <p>Press <kbd>⌥⌘O</kbd>, or the microphone beside Open a Folder, and say which folder: "open the meal planner repo". Speech becomes text on your Mac, and the words stay editable before you press Return.</p>
+      <p>A clear name opens at once. Anything else goes to your default agent, which finds the folder and replies with its path. The agent is told not to change anything.</p>
+    </section>
+
+    <section id="command">
+      <h2>The crew command</h2>
+      <p>Every session has a <code>harmonic</code> command on its <code>PATH</code>, so an agent can see and start sessions. Ask Claude on your phone to "start three more sessions to try other layouts" and it will.</p>
+      <div class="term">
+        <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Any session</span></div>
+<pre><code><span class="p">$</span> harmonic sessions                <span class="dim"># every session, its status and agent</span>
+<span class="p">$</span> harmonic projects                <span class="dim"># every project</span>
+<span class="p">$</span> harmonic new "TASK"             <span class="dim"># a new session in this project</span>
+<span class="p">$</span> harmonic new --project NAME "TASK"
+<span class="p">$</span> harmonic new --quick --agent codex "TASK"
+<span class="p">$</span> harmonic pin SESSION            <span class="dim"># and unpin</span>
+<span class="p">$</span> harmonic remote-control SESSION on|off
+<span class="p">$</span> harmonic add-project FOLDER</code></pre>
+      </div>
+      <p>There's no command to close or keep a session, type into one, remove a project or change Settings: those stay with you. ZombieCrew starts at most five sessions a minute this way, and a session started by an agent never takes your keyboard.</p>
+      <p class="tip">Claude is told about the command when a session starts. Codex and DeepSeek can use it too, when you ask them to.</p>
+    </section>
+
+    <section id="keys">
+      <h2>Keyboard shortcuts</h2>
+      <p>These work while you're typing in a terminal, too.</p>
+      <table class="keys">
+        <thead><tr><th scope="col">Keys</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>⌘T</kbd></td><td>New session</td></tr>
+          <tr><td><kbd>⌘N</kbd></td><td>New session without a project</td></tr>
+          <tr><td><kbd>⇧⌘T</kbd></td><td>Reopen the last closed session</td></tr>
+          <tr><td><kbd>⌘O</kbd></td><td>Open a folder</td></tr>
+          <tr><td><kbd>⌥⌘O</kbd></td><td>Open a folder by voice</td></tr>
+          <tr><td><kbd>⇧⌘W</kbd></td><td>Close the session</td></tr>
+          <tr><td><kbd>⌘J</kbd></td><td>Next session that needs you</td></tr>
+          <tr><td><kbd>⌘K</kbd></td><td>Go to a session or project</td></tr>
+          <tr><td><kbd>⇧⌘]</kbd> <kbd>⇧⌘[</kbd></td><td>Next and previous session</td></tr>
+          <tr><td><kbd>⌘1</kbd>–<kbd>⌘9</kbd></td><td>Pick a session</td></tr>
+          <tr><td><kbd>⇧⌘P</kbd></td><td>Pin or unpin the session</td></tr>
+          <tr><td><kbd>⌘↩</kbd></td><td>Focus on the session, or back to the grid</td></tr>
+          <tr><td><kbd>⇧⌘C</kbd></td><td>Compare results</td></tr>
+          <tr><td><kbd>⌥⌘I</kbd></td><td>Show or hide the result</td></tr>
+          <tr><td><kbd>⌘R</kbd></td><td>Reload the result</td></tr>
+          <tr><td><kbd>⌃1</kbd>–<kbd>⌃3</kbd></td><td>Pick the agent, on a new session's line</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="updates">
+      <h2>Updates and files</h2>
+      <p>ZombieCrew checks for a new version and installs it when you quit, or straight away with <strong>Restart to Update</strong> in the ZombieCrew menu. It only accepts a download signed by the same developer. See what changed in the <a href="../changelog/">changelog</a>.</p>
+      <p>Sessions, the worktrees for repositories and sessions without a project live in <code>~/Library/Application Support/ZombieCrew</code>. A clone of any other folder sits next to the original, in a folder ending in <code>.ideas</code>.</p>
+    </section>
+  </article>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span class="f-brand"><img src="../assets/icon.png" width="24" height="24" alt="">ZombieCrew</span>
+    <span>Made by Prithvi, who also made <a href="https://zombiemac.netlify.app">ZombieMac</a>.</span>
+    <nav aria-label="Footer">
+      <a href="./">Docs</a>
+      <a href="../changelog/">Changelog</a>
+      <a href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg">Download</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>
