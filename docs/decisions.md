@@ -556,7 +556,7 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Rejected:**
   - Shipping Codex's raster concept as the icon: it has the squircle and background baked in, and blurs at 16 px.
   - Generating the changelog from git commits: commit messages are for developers, not for people deciding whether to update.
-- **Open:** the site leaves out GitHub links and "open source" until the repo is public; the domain zombiecrew.app isn't bought yet, so the site is at zombiecrew.netlify.app.
+- **Since (16 Dec):** the repo is public (MIT) and the site links it. The domain zombiecrew.app is bought at Namecheap and stays on Namecheap DNS, like tokenreceipt.app: `@` A 75.2.60.5 and `www` CNAME zombiecrew.netlify.app for the site, `updates` CNAME zombiecrew-updates.netlify.app for the feed, with Netlify certificates. Builds from 0.2.1 on check `https://updates.zombiecrew.app`; 0.2.0 and earlier keep checking zombiecrew-updates.netlify.app, which serves the same files, so never delete that Netlify site or its default name.
 
 **D42 · Sessions work in the real folder; a copy only when it's needed** (16 Dec 2026, changes D2, D26 and D28)
 - **Decision:**

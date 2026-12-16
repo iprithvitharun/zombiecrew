@@ -16,7 +16,7 @@ APP_DATA_FOLDER = ZombieCrew
 // Updates, the way Token Receipt does them (D29): the app reads latest.json from this Netlify site
 // and downloads the zip it names. Empty = the app never checks. Never rename or delete that site
 // once a release is out: installed copies have this address built in.
-UPDATES_HOST = https:/$()/zombiecrew-updates.netlify.app
+UPDATES_HOST = https:/$()/updates.zombiecrew.app
 // Netlify site names, for the release script only.
 UPDATES_SITE = zombiecrew-updates
 WEBSITE_SITE = zombiecrew

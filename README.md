@@ -45,4 +45,4 @@ The modules still carry the project's working name, Harmonic.
 
 ## Updates
 
-Installed copies check `https://zombiecrew-updates.netlify.app/latest.json` and install a newer version when you quit. They only accept a download signed by the same Developer ID team.
+Installed copies check `https://updates.zombiecrew.app/latest.json` and install a newer version when you quit. They only accept a download signed by the same Developer ID team.
