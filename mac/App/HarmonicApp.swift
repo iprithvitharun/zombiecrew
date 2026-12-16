@@ -10,6 +10,7 @@ struct HarmonicApp: App {
 
     init() {
         Self.quitIfOldAppIsOpen()
+        Self.quitIfAlreadyOpen()
         SettingsKey.register()
         Analytics.appLaunched()
         let library = Library()
@@ -58,6 +59,24 @@ struct HarmonicApp: App {
         CFUserNotificationDisplayAlert(
             0, kCFUserNotificationCautionAlertLevel, nil, nil, nil, title as CFString, message as CFString,
             nil, nil, nil, &response)
+        exit(0)
+    }
+
+    /// Only one copy runs at a time. Every copy with this bundle id shares one library, so a second
+    /// copy would start every open session again, with two agents typing into each conversation.
+    /// macOS can open a second copy from another folder (on 16 Dec System Settings reopened a build
+    /// product after a permission was granted), so the newer copy brings the older one forward and
+    /// quits. Comparing launch dates means two copies starting together can't both quit.
+    private static func quitIfAlreadyOpen() {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let me = NSRunningApplication.current
+        let older = NSRunningApplication.runningApplications(withBundleIdentifier: id).first { other in
+            guard other.processIdentifier != me.processIdentifier, !other.isTerminated else { return false }
+            guard let theirs = other.launchDate, let mine = me.launchDate else { return true }
+            return theirs < mine || (theirs == mine && other.processIdentifier < me.processIdentifier)
+        }
+        guard let older else { return }
+        older.activate()
         exit(0)
     }
 }

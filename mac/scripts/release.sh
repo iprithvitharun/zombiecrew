@@ -116,7 +116,20 @@ fi
 
 echo "== DMG"
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+# The built copies share the installed app's bundle id, and macOS can open one of them in its
+# place: on 16 Dec System Settings reopened the build product after a permission was granted, and
+# two copies ran every session twice. Once the DMG and zip are made nothing needs them, so on the
+# way out macOS forgets them and they go.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+forget_built_apps() {
+    local copy
+    for copy in "build/Build/Products/Release/$APP_NAME.app" "$APP"; do
+        [ -d "$copy" ] || continue
+        "$LSREGISTER" -u "$copy" 2>/dev/null || true
+        rm -rf "$copy"
+    done
+}
+trap 'rm -rf "$STAGE"; forget_built_apps' EXIT
 mkdir -p "$STAGE/dmg"
 ditto "$APP" "$STAGE/dmg/$APP_NAME.app"
 ln -s /Applications "$STAGE/dmg/Applications"
