@@ -18,7 +18,7 @@ public struct ResultTarget: Hashable, Sendable {
     public let url: URL
     public let kind: ResultKind
 
-    /// Reads a saved result or a `harmonic show` argument: a URL, or an absolute file path.
+    /// Reads a saved result or a `crew show` argument: a URL, or an absolute file path.
     public init?(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let url = text.hasPrefix("/") ? URL(filePath: text) : URL(string: text)

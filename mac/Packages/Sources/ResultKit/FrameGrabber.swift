@@ -6,12 +6,12 @@ import UniformTypeIdentifiers
 /// frame, or a contact sheet of the whole video, as a PNG the agent can open. Nothing is captured
 /// from the screen, so it works with the window in the background or on another display.
 public enum FrameGrabber {
-    /// Where frames go inside a session's copy: hidden, and ignored by git, so keeping the session
+    /// Where frames go inside a session's folder (D38, D43): hidden, and ignored by git, so keeping the session
     /// never commits them.
     public static func folder(in copy: URL) throws -> URL {
-        let folder = copy.appending(path: ".harmonic/frames")
+        let folder = copy.appending(path: ".zombiecrew/frames")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let ignore = copy.appending(path: ".harmonic/.gitignore")
+        let ignore = copy.appending(path: ".zombiecrew/.gitignore")
         if !FileManager.default.fileExists(atPath: ignore.path) {
             try "*\n".write(to: ignore, atomically: true, encoding: .utf8)
         }

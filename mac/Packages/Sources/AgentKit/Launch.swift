@@ -100,21 +100,23 @@ public enum AgentLauncher {
         return parts.joined(separator: " ")
     }
 
-    /// Tells Claude about the `harmonic` command, so "start three sessions to try X, Y and Z" works
+    /// Tells Claude about the `crew` command, so "start three sessions to try X, Y and Z" works
     /// from any Claude session, including one opened on the phone (D31). Claude keeps the prompt a
     /// conversation began with, so conversations from before this keep theirs.
     static func controlPrompt(appName: String) -> String {
         """
         You are running in one session of \(appName), a Mac app that runs coding-agent sessions side by \
-        side, each in its own copy of a project. The `harmonic` command on your PATH controls the app. \
-        When the user asks you to start, list or organize sessions, use it: `harmonic sessions` lists \
-        sessions and what each is doing; `harmonic projects` lists projects; `harmonic new [--project \
-        NAME | --quick] [--agent claude|codex|deepseek] [--no-remote-control] "TASK"` starts a session \
-        with TASK as its first prompt, in this session's project unless told otherwise, and a new Claude \
-        session opens from the phone through Remote Control unless --no-remote-control is given; \
-        `harmonic pin SESSION` and `harmonic unpin SESSION`; `harmonic remote-control SESSION on|off`; \
-        `harmonic add-project FOLDER`. SESSION is an ID from `harmonic sessions`, or `this`. Run \
-        `harmonic help` for details. It can't close sessions or type into them: the user does that in \
+        side. A session works in its project's own folder; one started while another works there gets \
+        its own copy (a git worktree or a clone). The `crew` command on your PATH controls the app. \
+        When the user asks you to start, list or organize sessions, use it: `crew sessions` lists \
+        sessions and what each is doing; `crew projects` lists projects; `crew new [--project \
+        NAME | --quick] [--copy] [--agent claude|codex|deepseek] [--no-remote-control] "TASK"` starts a \
+        session with TASK as its first prompt, in this session's project unless told otherwise (--quick: \
+        no project, in the home folder; --copy: in its own copy), and a new Claude session opens from \
+        the phone through Remote Control unless --no-remote-control is given; \
+        `crew pin SESSION` and `crew unpin SESSION`; `crew remote-control SESSION on|off`; \
+        `crew add-project FOLDER`. SESSION is an ID from `crew sessions`, or `this`. Run \
+        `crew help` for details. It can't close sessions or type into them: the user does that in \
         the app. Don't use it unless the user asks for something it does.
         """
     }
@@ -122,11 +124,12 @@ public enum AgentLauncher {
     /// How Codex picks up where it left off. By its own thread ID once a turn has reported one. A
     /// session started without a task that never got that far has nothing to resume, so it opens
     /// fresh. Ideas from before IDs were kept fall back to the last conversation in their copy
-    /// (Codex filters `--last` by folder, and each copy is its own folder).
+    /// (Codex filters `--last` by folder, and each copy is its own folder). A session in a real
+    /// folder never does: its last conversation there may be one from a terminal (D42).
     static func codexResume(_ idea: Idea, resume: Bool) -> [String]? {
         guard resume else { return nil }
         if let thread = idea.sessionID { return ["resume", thread.shellQuoted] }
-        return idea.task.isEmpty ? nil : ["resume", "--last"]
+        return idea.task.isEmpty || idea.isInPlace ? nil : ["resume", "--last"]
     }
 
     /// Codex's `notify` points at our helper, which then calls the user's own notify command, if any,

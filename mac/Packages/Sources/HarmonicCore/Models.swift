@@ -1,7 +1,7 @@
 import Foundation
 
 /// What kind of folder a project is. Only changes its glyph and colour; every project works the same,
-/// except `quick`: the home Harmonic makes for sessions with no project, where each gets an empty folder.
+/// except `quick`: the home for sessions with no project, which work in the home folder (D42).
 public enum ProjectKind: String, Codable, CaseIterable, Sendable {
     case website, video, model3D, deck, folder, quick
 }
@@ -26,7 +26,7 @@ public enum IdeaStatus: String, Codable, CaseIterable, Sendable {
     case working, needsYou, done, failed, idle
 }
 
-/// One thing to try in a project: its own copy of the project and its own agent session.
+/// One session in a project: its agent, and the folder it works in, the project's own or a copy (D42).
 public struct Idea: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     /// Short, shown on the tab ("Pricing table").
@@ -36,7 +36,7 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     public var agent: AgentKind
     /// Folder and branch name ("pricing-table").
     public var slug: String
-    /// Where this idea's copy of the project lives.
+    /// The folder the agent works in: a copy of the project, or a real folder when `inPlace`.
     public var copyPath: String
     /// The git branch, for ideas in a repo.
     public var branch: String?
@@ -51,7 +51,14 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     /// Claude only: open this session from the phone through Remote Control. Nil follows the setting
     /// for new sessions.
     public var remoteControl: Bool?
+    /// The session works in a real folder, not a copy the app made (D42): the project's own folder,
+    /// the home folder for a session with no project, or the folder a conversation brought in from a
+    /// terminal started in. Such a folder is never moved, replaced or put in the Trash. Nil means a
+    /// copy, so every session from before D42 keeps working as it did.
+    public var inPlace: Bool?
     public var createdAt: Date
+
+    public var isInPlace: Bool { inPlace == true }
 
     public init(
         id: UUID = UUID(), title: String, task: String, agent: AgentKind, slug: String, copyPath: String,

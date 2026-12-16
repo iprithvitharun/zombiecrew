@@ -1,9 +1,10 @@
 # ZombieCrew
 
-A Mac app that runs a crew of coding agents side by side. Each session is a live terminal running Claude Code or Codex, in its own copy of your project, and you see them all at once.
+A Mac app that runs a crew of coding agents side by side. Each session is a live terminal running Claude Code or Codex, in your project or a copy of it, and you see them all at once.
 
 - **A grid of live terminals**, built on Ghostty's terminal engine ([libghostty](https://github.com/iprithvitharun/libghostty-spm)).
-- **Every session gets its own copy** of the project: a git worktree for a repository, an APFS clone for any other folder. Agents never trip over each other.
+- **Sessions work in the real folder**, like a terminal tab, so Claude conversations move freely between ZombieCrew and Ghostty or Terminal. A second session in the same project gets its own copy (a git worktree, or an APFS clone for any other folder), so agents never trip over each other.
+- **⌘K brings in Claude conversations** started in any terminal, and resumes them in their folder.
 - **⌘T** starts a session. **⌘J** jumps to the next one that needs you.
 - **Compare** results and keep the one you like.
 - **Remote Control** per session, so you can check on an agent from your phone.

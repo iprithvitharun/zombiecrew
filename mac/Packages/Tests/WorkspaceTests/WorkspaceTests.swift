@@ -96,10 +96,60 @@ struct CopiesTests {
         #expect(try await Shell.git(["branch", "--show-current"], in: path) == "idea/dark-theme")
 
         let idea = Idea(title: "Dark theme", task: "", agent: .claude, slug: slug, copyPath: path.path, branch: branch)
-        let trashed = try #require(try Copies.discard(idea))
+        let trashed = try #require(try Copies.discard(idea, of: project))
         #expect(!FileManager.default.fileExists(atPath: path.path))
         try Copies.restore(trashed, to: idea.copyPath)
         #expect(FileManager.default.fileExists(atPath: path.appending(path: "index.html").path))
+    }
+
+    @Test("A session in a real folder is never trashed, replaced or made again (D42)")
+    func realFoldersStay() async throws {
+        let folder = try makeFolder(["notes.txt": "mine"])
+        let project = await ProjectInspector.project(at: folder, hue: "blue")
+        var here = Idea(title: "Here", task: "", agent: .claude, slug: "here", copyPath: folder.path)
+        here.inPlace = true
+        #expect(!Copies.isDisposable(here, of: project))
+        #expect(throws: Copies.Failure.self) { try Copies.discard(here, of: project) }
+        #expect(throws: Copies.Failure.self) { try Copies.keep(here, of: project) }
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "notes.txt").path))
+
+        // Without the flag too: the project's own folder however it's spelled, and a folder above it.
+        // Only these throwaway folders ever reach `discard` here.
+        for path in [folder.path + "/.", folder.deletingLastPathComponent().path] {
+            let unflagged = Idea(title: "Old", task: "", agent: .claude, slug: "old", copyPath: path)
+            #expect(!Copies.isDisposable(unflagged, of: project), "\(path)")
+            #expect(throws: Copies.Failure.self) { try Copies.discard(unflagged, of: project) }
+        }
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "notes.txt").path))
+        // A saved path that isn't where the app makes copies isn't the app's, whatever is there now.
+        let stray = folder.deletingLastPathComponent().appending(path: "elsewhere/x")
+        try FileManager.default.createDirectory(at: stray, withIntermediateDirectories: true)
+        let strayIdea = Idea(title: "Stray", task: "", agent: .claude, slug: "x", copyPath: stray.path)
+        #expect(!Copies.isDisposable(strayIdea, of: project))
+        #expect(throws: Copies.Failure.self) { try Copies.discard(strayIdea, of: project) }
+        #expect(FileManager.default.fileExists(atPath: stray.path))
+        // Home and the disk's root are checked without ever being handed to anything that moves files.
+        for path in [NSHomeDirectory(), "/"] {
+            let unflagged = Idea(title: "Old", task: "", agent: .claude, slug: "old", copyPath: path)
+            #expect(!Copies.isDisposable(unflagged, of: project), "\(path)")
+        }
+
+        // Reopening comes back in the same folder, and never makes one when it's gone.
+        #expect(try await Copies.reopen(ClosedIdea(idea: here, projectID: project.id, trashedPath: nil), in: project))
+        var moved = here
+        moved.copyPath = folder.appending(path: "moved-away").path
+        await #expect(throws: Copies.Failure.self) {
+            try await Copies.reopen(ClosedIdea(idea: moved, projectID: project.id, trashedPath: nil), in: project)
+        }
+        #expect(!FileManager.default.fileExists(atPath: moved.copyPath))
+    }
+
+    @Test("Sessions saved before D42 read as copies")
+    func olderSessionsAreCopies() throws {
+        let json = #"{"id":"6F1B7C1E-0000-4000-8000-000000000001","title":"Old","task":"","agent":"claude","slug":"old","copyPath":"/tmp/x","createdAt":0}"#
+        let idea = try JSONDecoder().decode(Idea.self, from: Data(json.utf8))
+        #expect(idea.inPlace == nil)
+        #expect(!idea.isInPlace)
     }
 
     @Test("A closed repo idea survives a relaunch's prune and comes back, from the Trash or from its branch")
@@ -120,7 +170,7 @@ struct CopiesTests {
 
         // Closed, then the app relaunches and prunes.
         await Copies.lock(idea, of: project)
-        let trashed = try #require(try Copies.discard(idea))
+        let trashed = try #require(try Copies.discard(idea, of: project))
         await Copies.prune(project)
         let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: trashed.path)
 
@@ -130,7 +180,7 @@ struct CopiesTests {
 
         // Closed again, and this time the Trash is emptied: the branch brings back what was committed.
         await Copies.lock(idea, of: project)
-        let again = try #require(try Copies.discard(idea))
+        let again = try #require(try Copies.discard(idea, of: project))
         try FileManager.default.removeItem(at: again)
         await Copies.prune(project)
         let gone = ClosedIdea(idea: idea, projectID: project.id, trashedPath: again.path)

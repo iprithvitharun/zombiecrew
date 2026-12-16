@@ -4,7 +4,7 @@ import Testing
 
 @testable import AgentKit
 
-@Suite("The harmonic command")
+@Suite("The crew command")
 struct ControlTests {
     private func paths() throws -> AppPaths {
         let paths = AppPaths(root: FileManager.default.temporaryDirectory.appending(path: "harmonic-tests-\(UUID())"))
@@ -33,7 +33,7 @@ struct ControlTests {
         throw ControlError("no request")
     }
 
-    @Test("`harmonic new` leaves a request with every argument intact, then prints the app's reply")
+    @Test("`crew new` leaves a request with every argument intact, then prints the app's reply")
     func roundTrip() async throws {
         let paths = try paths()
         let idea = UUID()
@@ -76,7 +76,7 @@ struct ControlTests {
         let paths = try paths()
         await #expect(throws: Shell.Failure.self) { try await Shell.run(paths.helper.path, ["sessions"]) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: paths.requests.path).isEmpty)
-        #expect(try await Shell.run(paths.helper.path, ["help"]).contains("harmonic new [options] [TASK]"))
+        #expect(try await Shell.run(paths.helper.path, ["help"]).contains("crew new [options] [TASK]"))
     }
 
     @Test("Anything in the requests folder that isn't a whole request is removed and ignored")
@@ -166,6 +166,7 @@ struct ControlTests {
         #expect(
             try ControlCommand.parse(["new", "--quick", "--remote-control", "--", "--not-an-option"])
                 == .new(.init(task: "--not-an-option", project: .none, remoteControl: true)))
+        #expect(try ControlCommand.parse(["new", "--copy", "Try it"]) == .new(.init(task: "Try it", copy: true)))
         #expect(throws: ControlError.self) { try ControlCommand.parse(["new", "--project"]) }
         #expect(throws: ControlError.self) { try ControlCommand.parse(["new", "--agent", "gpt"]) }
         #expect(throws: ControlError.self) { try ControlCommand.parse(["new", "--force", "x"]) }

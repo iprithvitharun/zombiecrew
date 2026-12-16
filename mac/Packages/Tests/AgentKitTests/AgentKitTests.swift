@@ -35,7 +35,7 @@ struct HookTests {
         }
     }
 
-    @Test("`harmonic show` resolves relative paths against the agent's folder")
+    @Test("`crew show` resolves relative paths against the agent's folder")
     func show() async throws {
         let paths = try temporaryPaths()
         let idea = UUID()
@@ -199,13 +199,16 @@ struct HookTests {
 
     @Test("Claude's hooks file covers every status event")
     func claudeSettings() throws {
-        let data = try Helper.claudeSettings(helper: "/x/harmonic")
+        let data = try Helper.claudeSettings(helper: "/x/crew")
         let hooks = try #require(
             (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["hooks"] as? [String: Any])
         #expect(Set(hooks.keys) == ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop"])
         let allowed = (try JSONSerialization.jsonObject(with: data) as? [String: Any])
             .flatMap { $0["permissions"] as? [String: Any] }?["allow"] as? [String]
-        #expect(allowed == ["Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)"], "only reading")
+        #expect(allowed == [
+                "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
+                "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
+            ], "only reading")
     }
 }
 
@@ -227,7 +230,7 @@ struct LaunchTests {
         #expect(command.hasSuffix("'Make the hero say what the app does in one line.'"))
         #expect(!command.contains("dangerously"))
         #expect(command.contains("--append-system-prompt 'You are running in one session of ZombieCrew,"))
-        #expect(command.contains("harmonic new"), "Claude learns the command that starts sessions")
+        #expect(command.contains("crew new"), "Claude learns the command that starts sessions")
     }
 
     @Test("Claude resumes its own session, or starts the task again if it never began")
@@ -292,6 +295,10 @@ struct LaunchTests {
         #expect(command().hasSuffix("resume '019a-thread'"))
         idea.sessionID = nil
         idea.task = ""
+        #expect(!command().contains("resume"))
+        // In a real folder, its last conversation there may be one from a terminal (D42).
+        idea.task = "Try a dark header"
+        idea.inPlace = true
         #expect(!command().contains("resume"))
     }
 

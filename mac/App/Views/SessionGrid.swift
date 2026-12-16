@@ -211,7 +211,8 @@ struct IdeaActions: View {
 
     var body: some View {
         Button(idea.pinnedAt == nil ? "Pin" : "Unpin") { library.togglePin(idea) }
-        if library.project(containing: idea.id)?.kind != .quick {
+        // Only a copy has an original to keep it over (D42).
+        if library.project(containing: idea.id)?.kind != .quick, !idea.isInPlace {
             Button("Keep This One") { library.keep(idea) }
         }
         Button("Show in Finder") { NSWorkspace.shared.selectFile(idea.copyPath, inFileViewerRootedAtPath: "") }

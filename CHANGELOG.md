@@ -2,6 +2,23 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## 0.2.0 · 16 Dec 2026
+
+### Works like your terminal
+- Sessions now work in the real folder, like a terminal tab: a session in a project works in the project itself, and a session with no project works in your home folder.
+- A second session in a project while the first is still open gets its own copy, as before, so ideas tried side by side never collide. The new-session line says so before you start, and its project menu has Work in a Copy for when you want one anyway.
+- **⌘K** now also lists your recent Claude conversations from anywhere, including ones started in Ghostty or Terminal. Pick one and it carries on in a tile, in the folder it was started in. One that's still open in a terminal waits until you quit it there.
+- It works the other way too: close a tile and `/resume` in a terminal in the same folder finds the conversation.
+- Closing a session that works in a real folder only stops its agent: the folder stays exactly where it is.
+
+### The crew command
+- The command agents use to start and organize sessions is now `crew`. `harmonic` still works for older conversations.
+- `crew new --copy` starts a session in its own copy even when the project's folder is free.
+
+### Also
+- Frames saved for agents from a video go in `.zombiecrew/frames`, ignored by git.
+- Keep This One is for sessions in a copy, and waits until no session is working in the original folder.
+
 ## 0.1.1 · 16 Dec 2026
 
 - A new app icon: the zombie's mouth is now the terminal prompt, `>_`. It's drawn in layers, so macOS lights the window as Liquid Glass and shows the icon properly in the dark, clear and tinted looks.

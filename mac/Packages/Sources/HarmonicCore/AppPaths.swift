@@ -33,13 +33,15 @@ public struct AppPaths: Sendable {
     }
 
     public var library: URL { root.appending(path: "library.json") }
-    /// Holds the `harmonic` script that each idea's terminal has on its PATH.
+    /// Holds the `crew` script that each idea's terminal has on its PATH.
     public var bin: URL { root.appending(path: "bin", directoryHint: .isDirectory) }
-    public var helper: URL { bin.appending(path: "harmonic") }
+    public var helper: URL { bin.appending(path: "crew") }
+    /// The command's name before D43, kept as a link to `crew` for conversations that learned it.
+    public var legacyHelper: URL { bin.appending(path: "harmonic") }
     public var claudeSettings: URL { root.appending(path: "hooks/claude-settings.json") }
     /// Agents' hooks drop one small file here per event; the app reads and deletes them.
     public var inbox: URL { root.appending(path: "inbox", directoryHint: .isDirectory) }
-    /// The `harmonic` command leaves its requests here and waits for the app's reply in `replies` (D31).
+    /// The `crew` command leaves its requests here and waits for the app's reply in `replies` (D31).
     public var requests: URL { root.appending(path: "requests", directoryHint: .isDirectory) }
     public var replies: URL { root.appending(path: "replies", directoryHint: .isDirectory) }
     /// A downloaded update waits here, checked, until the app quits (D29).

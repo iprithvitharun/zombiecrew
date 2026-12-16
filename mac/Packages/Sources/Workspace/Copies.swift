@@ -2,18 +2,29 @@ import Darwin
 import Foundation
 import HarmonicCore
 
-/// Gives each idea its own copy of the project, and puts copies away or in the original's place.
-/// Repos get a git worktree on `idea/<slug>`; any other folder gets an instant APFS clone;
-/// a quick session (no project) gets an empty folder.
+/// Makes the copies sessions work in when they don't work in the real folder (D42), and puts copies
+/// away or in the original's place. Repos get a git worktree on `idea/<slug>`; any other folder gets an
+/// instant APFS clone; a quick session that needs one (DeepSeek) gets an empty folder.
+///
+/// Everything here that moves a folder or puts one in the Trash checks `isDisposable` first, so a real
+/// folder (a project's own, the home folder, one a session works in place) is never touched.
 public enum Copies {
     public enum Failure: Error, LocalizedError {
         /// The folder is on a volume that can't clone (another disk, exFAT). We never copy gigabytes silently.
         case cannotClone(String)
+        /// Asked to move or trash a folder the app didn't make (D42). Nothing was touched.
+        case notACopy(String)
+        /// A session that works in a real folder can't come back once that folder is gone (D42).
+        case folderGone(String)
 
         public var errorDescription: String? {
             switch self {
             case .cannotClone(let folder):
                 "“\(folder)” is on a drive that can't make instant copies. Move it to your Mac's disk to try ideas on it."
+            case .notACopy(let folder):
+                "“\(folder)” is a real folder, not a copy, so \(AppPaths.appName) leaves it where it is."
+            case .folderGone(let folder):
+                "Its folder is gone from \(folder)."
             }
         }
     }
@@ -53,10 +64,40 @@ public enum Copies {
         return nil
     }
 
+    /// Whether `idea`'s folder is a copy the app made, which it may put in the Trash or in the
+    /// original's place (D42). Fails closed: never a session that works in place, and never the home
+    /// folder, the project's own folder or a folder holding either, however the path is spelled.
+    public static func isDisposable(_ idea: Idea, of project: Project) -> Bool {
+        guard !idea.isInPlace else { return false }
+        let copy = canonical(idea.copyPath)
+        guard copy != "/", !copy.isEmpty else { return false }
+        for kept in [canonical(NSHomeDirectory()), canonical(project.path)] where kept == copy || kept.hasPrefix(copy + "/") {
+            return false
+        }
+        return isWhereCopiesGo(copy)
+    }
+
+    /// A copy only ever lives where `plan` puts one: `<data>/Worktrees/<project>/<slug>`,
+    /// `<data>/Quick Sessions/<slug>`, or `<project>.ideas/<slug>` beside the project. A saved path
+    /// anywhere else isn't treated as the app's, even if a real folder has since appeared there.
+    static func isWhereCopiesGo(_ copy: String) -> Bool {
+        let parts = URL(filePath: copy).pathComponents
+        guard parts.count >= 3 else { return false }
+        let parent = parts[parts.count - 2]
+        let grandparent = parts[parts.count - 3]
+        return parent.hasSuffix(".ideas") || parent == "Quick Sessions" || grandparent == "Worktrees"
+    }
+
+    /// A path with `..`, `.` and symlinks resolved, so two spellings of one folder compare equal.
+    public static func canonical(_ path: String) -> String {
+        URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
     /// Locks a repo idea's worktree before its folder goes to the Trash, so `git worktree prune` at
     /// launch keeps git's record of it and the folder can be put back days later (D39).
     public static func lock(_ idea: Idea, of project: Project) async {
-        guard project.isGitRepository, FileManager.default.fileExists(atPath: idea.copyPath) else { return }
+        guard isDisposable(idea, of: project), project.isGitRepository, FileManager.default.fileExists(atPath: idea.copyPath)
+        else { return }
         _ = try? await Shell.git(
             ["worktree", "lock", "--reason", "Closed in \(AppPaths.appName); reopening it puts it back", idea.copyPath],
             in: URL(filePath: project.path))
@@ -65,11 +106,21 @@ public enum Copies {
     /// Puts a closed idea's copy back where it was (D39): from the Trash if it's still there, else a
     /// fresh copy (a repo idea's worktree on its own branch, so committed work comes back). Returns
     /// whether the files themselves came back.
+    /// A session that worked in place comes back in that same folder, or not at all: its conversation
+    /// belongs to the folder, so no new one is ever made for it (D42).
     @discardableResult
     public static func reopen(_ closed: ClosedIdea, in project: Project) async throws -> Bool {
         let idea = closed.idea
         let copy = URL(filePath: idea.copyPath)
         let original = URL(filePath: project.path)
+        if idea.isInPlace {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: copy.path, isDirectory: &isFolder), isFolder.boolValue else {
+                throw Failure.folderGone(copy.path)
+            }
+            return true
+        }
+        guard isDisposable(idea, of: project) else { throw Failure.notACopy(copy.path) }
         if FileManager.default.fileExists(atPath: copy.path) { return true }
         if let trashed = closed.trashedPath, FileManager.default.fileExists(atPath: trashed) {
             try move(URL(filePath: trashed), to: copy)
@@ -102,7 +153,7 @@ public enum Copies {
 
     /// Lets git forget a closed idea's worktree for good, once it's no longer offered for reopening.
     public static func forget(_ closed: ClosedIdea, in project: Project) async {
-        guard project.isGitRepository else { return }
+        guard isDisposable(closed.idea, of: project), project.isGitRepository else { return }
         let original = URL(filePath: project.path)
         _ = try? await Shell.git(["worktree", "unlock", closed.idea.copyPath], in: original)
         _ = try? await Shell.git(["worktree", "prune"], in: original)
@@ -110,7 +161,9 @@ public enum Copies {
 
     /// Moves an idea's copy to the Trash and returns where it went, so it can be put back.
     /// Repo worktrees are locked first (`lock`), so git keeps them until they're reopened or forgotten.
-    public static func discard(_ idea: Idea) throws -> URL? {
+    /// Refuses anything that isn't a copy (D42).
+    public static func discard(_ idea: Idea, of project: Project) throws -> URL? {
+        guard isDisposable(idea, of: project) else { throw Failure.notACopy(idea.copyPath) }
         let copy = URL(filePath: idea.copyPath)
         guard FileManager.default.fileExists(atPath: copy.path) else { return nil }
         var trashed: NSURL?
@@ -127,6 +180,9 @@ public enum Copies {
     /// Keeps a folder idea: the original goes to the Trash and the copy takes its place.
     /// Returns where the original went. Repo ideas are kept by their agent merging instead.
     public static func keep(_ idea: Idea, of project: Project) throws -> URL {
+        guard isDisposable(idea, of: project), canonical(project.path) != canonical(NSHomeDirectory()) else {
+            throw Failure.notACopy(idea.copyPath)
+        }
         let original = URL(filePath: project.path)
         var trashed: NSURL?
         try FileManager.default.trashItem(at: original, resultingItemURL: &trashed)
@@ -143,6 +199,7 @@ public enum Copies {
 
     /// Undoes `keep`: the kept copy goes back to being an idea, and the original returns.
     public static func undoKeep(_ idea: Idea, of project: Project, original trashed: URL) throws {
+        guard isDisposable(idea, of: project) else { throw Failure.notACopy(idea.copyPath) }
         let kept = URL(filePath: project.path)
         let copy = URL(filePath: idea.copyPath)
         try move(kept, to: copy)

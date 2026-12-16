@@ -557,3 +557,29 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - Shipping Codex's raster concept as the icon: it has the squircle and background baked in, and blurs at 16 px.
   - Generating the changelog from git commits: commit messages are for developers, not for people deciding whether to update.
 - **Open:** the site leaves out GitHub links and "open source" until the repo is public; the domain zombiecrew.app isn't bought yet, so the site is at zombiecrew.netlify.app.
+
+**D42 · Sessions work in the real folder; a copy only when it's needed** (16 Dec 2026, changes D2, D26 and D28)
+- **Decision:**
+  - A session in a project works in the project's own folder ("in place"). A session with no project works in the home folder, any number at once, like terminal tabs.
+  - A copy (D2's worktree or clone) is made only when another session already works in the project's folder or a folder inside it, or when asked: Work in a Copy on the new-session line's project menu, or `crew new --copy`. The new-session line says "in a copy" or "in your home folder" before you press Return, and a notice says when a session got a copy and why.
+  - `Idea.inPlace` marks a session in a real folder. Nil means a copy, so every session and closed session from before keeps working as it did; nothing is migrated.
+  - Every operation that moves a folder or puts one in the Trash (close, lock, forget, reopen, keep, undo keep) goes through `Copies.isDisposable`, which fails closed: never an in-place session, the home folder, the project's own folder or a folder that holds either, compared after resolving symlinks, and only a folder where the app makes copies (`Worktrees/<project>/<slug>`, `Quick Sessions/<slug>`, `<project>.ideas/<slug>`).
+  - Closing an in-place session stops its agent and leaves the folder alone. Reopening resumes it in the same folder, or says the folder is gone; it never makes a new one.
+  - Keep is for copies only, and waits while a session works in the project's own folder, since keeping replaces or merges into it. Compare needs two sessions with folders of their own.
+  - ⌘K also lists recent Claude conversations from anywhere, such as ones started in Ghostty or Terminal, read from Claude's prompt history (`~/.claude/history.jsonl`), its running sessions (`~/.claude/sessions/*.json`) and at most the last 1 MB of each transcript for its `/rename` name. Choosing one resumes it in the folder it was started in, in the project holding that folder, a new project for it, or no project for the home folder. One that's open in a terminal right now is refused, checked again at the moment it's chosen, so two processes never write one conversation. Bringing in or reopening an in-place session waits while another session works in that project folder, since it can't take a copy; the home folder is shared, like terminal tabs.
+  - The other way round needs nothing: a conversation started here lives under the real folder, so `/resume` in a terminal there finds it once its tile is closed.
+  - Codex resumes in place only by its own thread ID, never `--last`. DeepSeek always gets a folder of its own, because it can only pick up "its last conversation in this folder".
+  - Sessions in the home folder don't watch it for results: every file saved anywhere would count.
+- **Why:**
+  - Prithvi typed `/resume AlexHong` in a session and Claude found nothing: the conversation was started in Ghostty in the home folder, and the session ran in its own empty folder. Claude files conversations by folder and resumes them only there, so copies cut every session off from the terminal.
+  - Prithvi wants to move conversations between Ghostty, Terminal and ZombieCrew both ways, and for sessions to behave "however Ghostty works". Copies are still right for trying ideas side by side, which is what a second session in a busy folder usually is.
+- **Rejected:**
+  - Keeping copies by default and adding an "open in place" switch: the everyday case would need a click, and the terminal still couldn't see conversations started here.
+  - Several in-place sessions in one project folder by default: two agents editing one checkout trip over each other.
+  - Reading every transcript to name conversations: Claude's store is 11 GB on this Mac.
+- **Codex** (review of the built code, 16 Dec) found five more, all fixed: Keep only checked the project's exact folder, so a conversation brought in from a subfolder could have its folder trashed; "open elsewhere" was read when ⌘K opened, not when a conversation was chosen; bringing in and reopening ignored a busy folder; there was no way in the app to ask for a copy; and a saved copy path was trusted wherever it pointed.
+- **Codex** (devil's advocate on the plan, 16 Dec) pointed out that `copyPath` meant "disposable" everywhere, so a real folder could reach the Trash through close, a failed start, keep or reopen; that the copy decision had to be made atomically; that Codex's `--last` and DeepSeek's resume would pick up a terminal's conversation in a shared folder; that the home folder widens what an agent can touch; and that the index had to be bounded and validated. All taken.
+
+**D43 · The agents' command is `crew`** (16 Dec 2026, renames D31's `harmonic`)
+- **Decision:** the helper on every session's `PATH` is `crew` (`crew sessions`, `crew new`…). `harmonic` stays as a link to it, so conversations that learned the old name still work, and the read-only commands are pre-allowed under both names. Frames for agents (D38) go in `.zombiecrew/frames`, since they now land in real project folders; the folder keeps its own `*` .gitignore. Internal names (the `HARMONIC_*` variables, Swift modules) stay.
+- **Why:** Prithvi chose the name. "harmonic" was the working name, and meant nothing to someone who only knows ZombieCrew.

@@ -1,7 +1,7 @@
 import Foundation
 import HarmonicCore
 
-/// What the `harmonic` command in a session's terminal asks the app to do (D31): list, start and
+/// What the `crew` command in a session's terminal asks the app to do (D31): list, start and
 /// organize sessions. There's no command to close, keep or type into a session.
 public enum ControlCommand: Equatable, Sendable {
     case sessions
@@ -18,14 +18,18 @@ public enum ControlCommand: Equatable, Sendable {
         public var agent: AgentKind?
         /// Nil: the setting for new sessions.
         public var remoteControl: Bool?
+        /// Work in a copy of the project even when its folder is free (D42).
+        public var copy = false
 
         public init(
-            task: String = "", project: ProjectChoice = .caller, agent: AgentKind? = nil, remoteControl: Bool? = nil
+            task: String = "", project: ProjectChoice = .caller, agent: AgentKind? = nil, remoteControl: Bool? = nil,
+            copy: Bool = false
         ) {
             self.task = task
             self.project = project
             self.agent = agent
             self.remoteControl = remoteControl
+            self.copy = copy
         }
     }
 
@@ -34,35 +38,35 @@ public enum ControlCommand: Equatable, Sendable {
         case caller
         /// A project's name or folder.
         case named(String)
-        /// No project: a quick session in its own empty folder.
+        /// No project: a quick session, in the home folder (D42).
         case none
     }
 
     /// The longest first prompt `new` takes.
     static let maxTask = 8000
 
-    /// Reads the words after `harmonic`. The error is the message to print.
+    /// Reads the words after `crew`. The error is the message to print.
     public static func parse(_ arguments: [String]) throws(ControlError) -> ControlCommand {
         guard let verb = arguments.first else { throw ControlError(usage) }
         let rest = Array(arguments.dropFirst())
         switch verb {
         case "sessions", "projects":
-            guard rest.isEmpty else { throw ControlError("`harmonic \(verb)` takes no arguments.") }
+            guard rest.isEmpty else { throw ControlError("`crew \(verb)` takes no arguments.") }
             return verb == "sessions" ? .sessions : .projects
         case "new":
             return .new(try parseNew(rest))
         case "pin", "unpin":
-            guard rest.count == 1 else { throw ControlError("usage: harmonic \(verb) SESSION") }
+            guard rest.count == 1 else { throw ControlError("usage: crew \(verb) SESSION") }
             return .pin(session: rest[0], on: verb == "pin")
         case "remote-control":
-            // `harmonic remote-control off` means this session.
+            // `crew remote-control off` means this session.
             let (session, value) = rest.count == 1 ? ("this", rest[0]) : (rest.first ?? "", rest.last ?? "")
             guard (1...2).contains(rest.count), let on = ["on": true, "off": false][value.lowercased()] else {
-                throw ControlError("usage: harmonic remote-control SESSION on|off")
+                throw ControlError("usage: crew remote-control SESSION on|off")
             }
             return .remoteControl(session: session, on: on)
         case "add-project":
-            guard rest.count == 1, !rest[0].isEmpty else { throw ControlError("usage: harmonic add-project FOLDER") }
+            guard rest.count == 1, !rest[0].isEmpty else { throw ControlError("usage: crew add-project FOLDER") }
             return .addProject(path: rest[0])
         default:
             throw ControlError("Unknown command “\(verb)”.\n\n" + usage)
@@ -90,6 +94,7 @@ public enum ControlCommand: Equatable, Sendable {
                 case "--": optionsEnded = true
                 case "--project", "-p": session.project = .named(try value(for: argument))
                 case "--quick": session.project = .none
+                case "--copy": session.copy = true
                 case "--agent", "-a":
                     let name = try value(for: argument)
                     guard let agent = AgentKind(rawValue: name.lowercased()) else {
@@ -98,7 +103,7 @@ public enum ControlCommand: Equatable, Sendable {
                     session.agent = agent
                 case "--remote-control": session.remoteControl = true
                 case "--no-remote-control": session.remoteControl = false
-                default: throw ControlError("Unknown option \(argument) for `harmonic new`.\n\n" + usage)
+                default: throw ControlError("Unknown option \(argument) for `crew new`.\n\n" + usage)
                 }
             }
             index += 1
@@ -110,22 +115,23 @@ public enum ControlCommand: Equatable, Sendable {
         return session
     }
 
-    /// Printed by `harmonic help` and with mistakes. The helper script prints the same text.
+    /// Printed by `crew help` and with mistakes. The helper script prints the same text.
     public static let usage = """
         usage:
-          harmonic sessions                       list sessions and what each is doing
-          harmonic projects                       list projects
-          harmonic new [options] [TASK]           start a session; TASK is its first prompt
+          crew sessions                       list sessions and what each is doing
+          crew projects                       list projects
+          crew new [options] [TASK]           start a session; TASK is its first prompt
               --project NAME        in this project (default: this session's project)
-              --quick               with no project, in its own empty folder
+              --quick               with no project, in the home folder
+              --copy                in its own copy of the project, even if its folder is free
               --agent NAME          claude, codex or deepseek (default: the app's setting)
               --no-remote-control   don't open it from the phone (Claude only; on by default)
-          harmonic pin SESSION                    pin it to the Pinned board
-          harmonic unpin SESSION                  take it off the Pinned board
-          harmonic remote-control SESSION on|off  open a Claude session from the phone, or stop
-          harmonic add-project FOLDER             add a folder as a project
-          harmonic show FILE|URL                  show something in this session's result pane
-        SESSION is an ID from `harmonic sessions`, or `this` for this session.
+          crew pin SESSION                    pin it to the Pinned board
+          crew unpin SESSION                  take it off the Pinned board
+          crew remote-control SESSION on|off  open a Claude session from the phone, or stop
+          crew add-project FOLDER             add a folder as a project
+          crew show FILE|URL                  show something in this session's result pane
+        SESSION is an ID from `crew sessions`, or `this` for this session.
         Sessions can't be closed from here: close them in the app.
         """
 }
@@ -136,7 +142,7 @@ public struct ControlError: Error, Equatable, Sendable {
     public init(_ message: String) { self.message = message }
 }
 
-/// One `harmonic` command waiting in the requests folder: `<caller>.<reply id>.request`, holding the
+/// One `crew` command waiting in the requests folder: `<caller>.<reply id>.request`, holding the
 /// caller's working folder and then each argument, every one ending in a NUL byte. Anything else in
 /// the folder is removed. Requests can come from any program on the Mac, so the app checks each one.
 public struct ControlRequest: Equatable, Sendable {

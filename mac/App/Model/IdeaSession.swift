@@ -6,7 +6,7 @@ import Workspace
 
 /// One idea's live state: its agent's terminal, its status and its result.
 /// Status comes from agent hooks (D16); the result from servers the agent starts, files it makes,
-/// or `harmonic show`.
+/// or `crew show`.
 @MainActor @Observable
 final class IdeaSession {
     let ideaID: UUID
@@ -96,9 +96,9 @@ final class IdeaSession {
     }
 
     /// The tab shows straight away while the copy is made.
-    func prepare() {
+    func prepare(copying: Bool = true) {
         isPreparing = true
-        set(.working, detail: "Making a copy…")
+        set(.working, detail: copying ? "Making a copy…" : "Starting…")
     }
 
     func fail(_ message: String) {
@@ -106,7 +106,7 @@ final class IdeaSession {
         set(.failed, detail: message)
     }
 
-    func start(_ plan: LaunchPlan, folder: URL, agent: AgentKind, remoteControl: Bool) {
+    func start(_ plan: LaunchPlan, folder: URL, agent: AgentKind, remoteControl: Bool, watchesFolder: Bool = true) {
         isPreparing = false
         cancelWork()
         runningRemoteControl = agent == .claude ? remoteControl : nil
@@ -137,10 +137,10 @@ final class IdeaSession {
         terminal.start(plan)
         isRunning = true
         hasRun = true
-        if result == nil, let page = ResultTarget.staticSite(in: folder) { show(page, explicit: false) }
+        if watchesFolder, result == nil, let page = ResultTarget.staticSite(in: folder) { show(page, explicit: false) }
         set(plan.startsTask ? .working : statusAcrossRestart ?? .idle)
         statusAcrossRestart = nil
-        watch(folder)
+        watch(folder, files: watchesFolder)
         checkStartup(expectsHook: plan.startsTask && agent == .claude, agent: agent)
     }
 
@@ -198,7 +198,24 @@ final class IdeaSession {
         }
     }
 
-    private func watch(_ folder: URL) {
+    /// Looks for results: files the agent changes in its folder (unless `files` is false, as in the
+    /// home folder), and servers it starts.
+    private func watch(_ folder: URL, files watchesFiles: Bool) {
+        if watchesFiles {
+            watchFiles(in: folder)
+        }
+        // Servers usually start while the agent works, so look only then.
+        work.append(
+            Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(2))
+                    guard let self else { return }
+                    if status == .working { await findServer() }
+                }
+            })
+    }
+
+    private func watchFiles(in folder: URL) {
         work.append(
             Task { [weak self] in
                 for await files in FolderWatcher.changes(in: folder) {
@@ -207,15 +224,6 @@ final class IdeaSession {
                         continue
                     }
                     self?.settle(target)
-                }
-            })
-        // Servers usually start while the agent works, so look only then.
-        work.append(
-            Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(2))
-                    guard let self else { return }
-                    if status == .working { await findServer() }
                 }
             })
     }

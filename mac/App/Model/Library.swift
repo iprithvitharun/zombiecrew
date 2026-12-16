@@ -27,6 +27,8 @@ struct SessionDraft: Equatable {
     /// Nil until the user picks one on the draft: then the Settings default.
     var agent: AgentKind?
     var pick = Pick.guess
+    /// Work in a copy of the project even if its folder is free (D42).
+    var inCopy = false
     /// Goes up when New Session is chosen again while the draft is open, so its line takes the keyboard back.
     var focusRequest = 0
 }
@@ -96,12 +98,14 @@ final class Library {
     /// Each Claude session's transcript, as its hooks name it, and how far it has been read for
     /// `/rename`. Runtime only.
     @ObservationIgnored private var transcripts: [UUID: (file: URL, end: Int)] = [:]
-    /// Reads the `harmonic` command's requests (D31). See Library+Control.swift.
+    /// Reads the `crew` command's requests (D31). See Library+Control.swift.
     @ObservationIgnored var requestsTask: Task<Void, Never>?
-    /// When the `harmonic` command started sessions, to cap how many it starts a minute.
+    /// When the `crew` command started sessions, to cap how many it starts a minute.
     @ObservationIgnored var controlStarts: [Date] = []
-    /// Why a session the `harmonic` command started couldn't get going, for its reply.
+    /// Why a session the `crew` command started couldn't get going, for its reply.
     @ObservationIgnored var startFailures: [UUID: String] = [:]
+    /// Claude conversations from terminals, for ⌘K (D42).
+    @ObservationIgnored let conversationIndex = ClaudeConversationIndex()
 
     init(paths: AppPaths = AppPaths()) {
         self.paths = paths
@@ -150,10 +154,11 @@ final class Library {
         return ideas.first { $0.id == selectedIdeaIDs[scope] } ?? ideas.last
     }
 
-    /// Compare is about one project's results, so it needs a project with two ideas.
+    /// Compare is about one project's results, so it needs two sessions in it with folders of their
+    /// own: two sessions in one real folder would show the same files twice (D42).
     var canCompare: Bool {
         guard let project = selectedProject, project.kind != .quick else { return false }
-        return project.ideas.count >= 2
+        return Set(project.ideas.map { Copies.canonical($0.copyPath) }).count >= 2
     }
 
     /// The layout on screen: Compare falls back to the grid when there's nothing to compare.
@@ -275,7 +280,7 @@ final class Library {
     }
 
     /// Adds a folder as a project and shows it. `showing: false` adds it without changing the view,
-    /// for the `harmonic` command (D31).
+    /// for the `crew` command (D31).
     @discardableResult
     func open(_ url: URL, showing: Bool = true) async -> Project {
         if let existing = projects.first(where: { $0.path == url.path }) {
@@ -353,7 +358,7 @@ final class Library {
         }
         let task = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         self.draft = nil
-        startIdea(task, agent: agent, in: destination(of: draft))
+        startIdea(task, agent: agent, in: destination(of: draft), askedForCopy: draft.inCopy)
     }
 
     func cancelDraft() { draft = nil }
@@ -368,18 +373,52 @@ final class Library {
         return quick
     }
 
-    /// Starts an idea: the tab appears at once, then the copy is made, then the agent starts with the task.
-    /// With no project, it's a quick session in its own empty folder. `remoteControl` overrides the
-    /// setting for a Claude session. `showing: false` leaves the view and the selection alone, for
-    /// sessions the `harmonic` command starts while you may be typing in another (D31).
+    /// Whether a new session gets its own copy instead of working in the real folder (D42). A session
+    /// with no project works in the home folder, any number at once, like terminal tabs. A session in
+    /// a project works in its folder, unless another session already works there, or a copy is asked
+    /// for. DeepSeek always gets a folder of its own: it can only pick up "its last conversation in
+    /// this folder", which in a shared folder could be someone else's.
+    func usesCopy(in project: Project?, agent: AgentKind, askedForCopy: Bool = false) -> Bool {
+        if agent == .deepseek { return true }
+        guard let project, project.kind != .quick else { return false }
+        return askedForCopy || occupant(of: project) != nil
+    }
+
+    /// The session already working in a project's own folder or a folder inside it, if any. The home
+    /// folder has none: sessions with no project share it, like terminal tabs.
+    func occupant(of project: Project) -> Idea? {
+        guard project.kind != .quick else { return nil }
+        let root = Copies.canonical(project.path)
+        return project.ideas.first { idea in
+            guard idea.isInPlace else { return false }
+            let folder = Copies.canonical(idea.copyPath)
+            return folder == root || folder.hasPrefix(root + "/")
+        }
+    }
+
+    /// Starts an idea: the tab appears at once, then its copy is made if it needs one (D42), then the
+    /// agent starts with the task. `remoteControl` overrides the setting for a Claude session.
+    /// `showing: false` leaves the view and the selection alone, for sessions the `crew` command starts
+    /// while you may be typing in another (D31).
     @discardableResult
     func startIdea(
-        _ task: String, agent: AgentKind, in project: Project?, remoteControl: Bool? = nil, showing: Bool = true
+        _ task: String, agent: AgentKind, in project: Project?, remoteControl: Bool? = nil, askedForCopy: Bool = false,
+        showing: Bool = true
     ) -> Idea {
+        // Decided and recorded in one go on the main actor, so two quick starts can't both take the folder.
+        let copies = usesCopy(in: project, agent: agent, askedForCopy: askedForCopy)
+        let occupant = project.flatMap(occupant(of:))
         let project = project ?? makeQuickProject()
         let title = task.isEmpty ? IdeaNamer.blankTitle : IdeaNamer.quickTitle(for: task)
-        let (slug, path) = Copies.plan(for: project, title: title, paths: paths)
-        var made = Idea(title: title, task: task, agent: agent, slug: slug, copyPath: path.path)
+        var made: Idea
+        if copies {
+            let (slug, path) = Copies.plan(for: project, title: title, paths: paths)
+            made = Idea(title: title, task: task, agent: agent, slug: slug, copyPath: path.path)
+        } else {
+            let folder = project.kind == .quick ? FileManager.default.homeDirectoryForCurrentUser.path : project.path
+            made = Idea(title: title, task: task, agent: agent, slug: title.slugified, copyPath: folder)
+            made.inPlace = true
+        }
         if agent == .claude { made.remoteControl = remoteControl }
         let idea = made
         // Unselected scopes show their newest session, so hold on to the one in view.
@@ -389,7 +428,14 @@ final class Library {
         update(project.id) { $0.ideas.append(idea) }
         Analytics.capture(.sessionStarted(agent: agent, inProject: project.kind != .quick, withTask: !task.isEmpty))
         let session = makeSession(for: idea)
-        session.prepare()
+        session.prepare(copying: copies)
+        if copies, !askedForCopy, let occupant, showing {
+            notice = Notice(
+                message: String(
+                    localized:
+                        "“\(title)” works in its own copy of \(project.name), because “\(occupant.title)” is working in the folder itself."
+                ))
+        }
         if showing {
             // A new idea isn't pinned yet, so from Pinned it opens in its project, where you can see it.
             if scope == .pinned { scope = .project(project.id) }
@@ -401,20 +447,26 @@ final class Library {
         Task {
             async let betterTitle = IdeaNamer.title(for: task)
             do {
-                let branch = try await Copies.make(for: project, slug: slug, at: path)
-                guard self.project(containing: idea.id) != nil else {
-                    putAway(idea)  // Closed while its copy was being made.
-                    return
+                if copies {
+                    let branch = try await Copies.make(
+                        for: project, slug: idea.slug, at: URL(filePath: idea.copyPath))
+                    guard self.project(containing: idea.id) != nil else {
+                        putAway(idea, of: project)  // Closed while its copy was being made.
+                        return
+                    }
+                    updateIdea(idea.id) { $0.branch = branch }
+                } else if !FileManager.default.fileExists(atPath: idea.copyPath) {
+                    throw Copies.Failure.folderGone(idea.copyPath)
                 }
-                let name = await betterTitle
-                updateIdea(idea.id) {
-                    $0.branch = branch
-                    if let name { $0.title = name }
-                }
+                // A real folder needs no copy, so the agent starts at once and the name follows.
+                if copies, let name = await betterTitle { updateIdea(idea.id) { $0.title = name } }
                 launch(idea.id, resume: false)
+                if !copies, let name = await betterTitle {
+                    updateIdea(idea.id) { if $0.title == title { $0.title = name } }
+                }
             } catch {
                 if !showing { startFailures[idea.id] = error.localizedDescription }
-                putAway(idea)
+                if copies { putAway(idea, of: project) }
                 sessions.removeValue(forKey: idea.id)
                 update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
                 notice = Notice(message: String(localized: "Couldn't start “\(title)”. \(error.localizedDescription)"))
@@ -425,9 +477,9 @@ final class Library {
     }
 
     /// Trashes the copy of an idea that never got going, and says where it is if that fails.
-    private func putAway(_ idea: Idea) {
+    private func putAway(_ idea: Idea, of project: Project) {
         do {
-            _ = try Copies.discard(idea)
+            _ = try Copies.discard(idea, of: project)
         } catch {
             notice = Notice(message: String(localized: "The copy for “\(idea.title)” is still at \(idea.copyPath)."))
         }
@@ -437,25 +489,39 @@ final class Library {
     func activate(_ idea: Idea) {
         guard let session = sessions[idea.id], session.canStart else { return }
         guard FileManager.default.fileExists(atPath: idea.copyPath) else {
-            session.fail(String(localized: "Its copy is gone from \(idea.copyPath)."))
+            session.fail(
+                idea.isInPlace
+                    ? String(localized: "Its folder is gone from \(idea.copyPath).")
+                    : String(localized: "Its copy is gone from \(idea.copyPath)."))
             return
         }
         launch(idea.id, resume: true)
     }
 
     /// Closes an idea: its agent stops and its copy goes to the Trash, with Undo. It stays in Recently
-    /// Closed for 30 days, so it can be reopened with its conversation (D39).
+    /// Closed for 30 days, so it can be reopened with its conversation (D39). A session that works in a
+    /// real folder only stops: its folder stays exactly where it is (D42).
     func close(_ idea: Idea) {
         guard let project = project(containing: idea.id) else { return }
         let idea = current(idea)
         sessions.removeValue(forKey: idea.id)?.stop()
         update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
+        guard Copies.isDisposable(idea, of: project) else {
+            let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
+            remember(closed)
+            scheduleSave()
+            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Idea")) {
+                [weak self] in
+                self?.reopen(closed)
+            }
+            return
+        }
         Task {
             // Git keeps a locked worktree's record, so it can come back after a relaunch.
             await Copies.lock(idea, of: project)
             let trashed: URL?
             do {
-                trashed = try Copies.discard(idea)
+                trashed = try Copies.discard(idea, of: project)
             } catch {
                 restore(idea, to: project.id)
                 notice = Notice(
@@ -483,6 +549,15 @@ final class Library {
             return
         }
         guard !project.ideas.contains(where: { $0.id == closed.id }) else { return }
+        // A session that worked in place comes back there, so not while another session works in that folder (D42).
+        if closed.idea.isInPlace, let occupant = occupant(of: project) {
+            notice = Notice(
+                message: String(
+                    localized:
+                        "Close “\(occupant.title)” first: it's working in \(project.name), where “\(closed.idea.title)” worked."
+                ))
+            return
+        }
         closedIdeas.removeAll { $0.id == closed.id }
         Task {
             do {
@@ -519,6 +594,74 @@ final class Library {
         reopen(last)
     }
 
+    // MARK: Conversations from terminals (D42)
+
+    /// Recent Claude conversations that aren't already sessions here, open or closed, for ⌘K.
+    func conversationsToBringIn() async -> [ClaudeConversation] {
+        let known = Set(projects.flatMap(\.ideas).compactMap(\.sessionID) + closedIdeas.compactMap(\.idea.sessionID))
+        let found = await conversationIndex.recent(excluding: [paths.root.path])
+        return found.filter { !known.contains($0.id) }
+    }
+
+    /// Brings a Claude conversation from a terminal into a tile. It resumes in the folder it was
+    /// started in, the only place Claude can find it, so it works there in place: in the project that
+    /// holds that folder, or a new one for it, or with no project when it's the home folder.
+    func bringIn(_ conversation: ClaudeConversation) {
+        if let open = projects.lazy.flatMap(\.ideas).first(where: { $0.sessionID == conversation.id }) {
+            go(to: open)
+            return
+        }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: conversation.folder, isDirectory: &isFolder), isFolder.boolValue
+        else {
+            notice = Notice(message: String(localized: "“\(conversation.title)”'s folder is gone from \(conversation.folder)."))
+            return
+        }
+        Task {
+            // Looked at again now, not when ⌘K opened: it may have been resumed in a terminal since.
+            guard await !conversationIndex.isOpenElsewhere(conversation.id) else {
+                notice = Notice(
+                    message: String(
+                        localized:
+                            "“\(conversation.title)” is open in another terminal. Quit Claude there, then bring it in here."
+                    ))
+                return
+            }
+            let folder = Copies.canonical(conversation.folder)
+            let project: Project
+            if folder == Copies.canonical(NSHomeDirectory()) {
+                project = makeQuickProject()
+            } else if let holder = openProjects.first(where: {
+                let path = Copies.canonical($0.path)
+                return folder == path || folder.hasPrefix(path + "/")
+            }) {
+                project = holder
+            } else {
+                project = await open(URL(filePath: conversation.folder), showing: false)
+            }
+            // It can only carry on in its own folder, so it can't take a copy: not while another session works there.
+            if let occupant = occupant(of: project) {
+                notice = Notice(
+                    message: String(
+                        localized:
+                            "Close “\(occupant.title)” first: it's working in \(project.name), where “\(conversation.title)” has to carry on."
+                    ))
+                return
+            }
+            var idea = Idea(
+                title: conversation.title, task: "", agent: .claude, slug: conversation.title.slugified,
+                copyPath: conversation.folder, sessionID: conversation.id)
+            idea.inPlace = true
+            update(project.id) { $0.ideas.append(idea) }
+            makeSession(for: idea)
+            scope = .project(project.id)
+            if layout == .compare { layout = .grid }
+            select(idea)
+            scheduleSave()
+            launch(idea.id, resume: true)
+        }
+    }
+
     /// Closed sessions whose project is still here, newest first.
     var reopenable: [ClosedIdea] {
         closedIdeas.filter { closed in projects.contains { $0.id == closed.projectID } }
@@ -544,9 +687,19 @@ final class Library {
     /// Keeps an idea. A repo idea's agent is asked to merge its branch (it can resolve conflicts);
     /// a folder idea's copy takes the original's place, and the original goes to the Trash, with Undo.
     func keep(_ idea: Idea) {
-        // A quick session has no original to keep it over.
+        // A quick session has no original to keep it over, and nor does one working in the original (D42).
         guard let project = project(containing: idea.id), project.kind != .quick else { return }
         let idea = current(idea)
+        guard Copies.isDisposable(idea, of: project) else { return }
+        // Keeping replaces or merges into the project's own folder: not while an agent works in it.
+        if let occupant = occupant(of: project) {
+            notice = Notice(
+                message: String(
+                    localized:
+                        "Close “\(occupant.title)” first: it's working in \(project.name)'s own folder, which keeping “\(idea.title)” changes."
+                ))
+            return
+        }
         if layout == .compare { layout = .grid }
         if let branch = idea.branch, let base = project.baseBranch {
             select(idea)
@@ -744,8 +897,11 @@ final class Library {
             updateIdea(ideaID) { $0.remoteControl = options.remoteControl }
         }
         let plan = AgentLauncher.plan(for: idea, in: project, resume: resume, options: options, paths: paths)
+        // In the home folder every file you save anywhere would look like this session's result (D42).
+        let isHome = Copies.canonical(idea.copyPath) == Copies.canonical(NSHomeDirectory())
         session.start(
-            plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl)
+            plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl,
+            watchesFolder: !isHome)
     }
 
     /// Claude asks "Do you trust this folder?" in every new copy unless a folder above it is trusted.

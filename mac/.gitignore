@@ -8,3 +8,4 @@ DerivedData/
 
 # Release output (scripts/release.sh)
 dist/
+build-test/

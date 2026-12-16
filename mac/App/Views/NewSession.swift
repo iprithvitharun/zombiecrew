@@ -111,6 +111,10 @@ struct DraftControls: View {
                     }
                     if !library.openProjects.isEmpty { Divider() }
                     Button("No Project") { library.draft?.pick = .none }
+                    if destination != nil {
+                        Divider()
+                        Toggle("Work in a Copy", isOn: inCopy)
+                    }
                     if draft.pick != .guess {
                         Divider()
                         Button("Guess From What I Type") { library.draft?.pick = .guess }
@@ -129,6 +133,15 @@ struct DraftControls: View {
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .help("Where it runs: a project you name as you type, else the one in view. Click to choose another.")
+
+                // Where the agent will work (D42), said only when it isn't the project's own folder.
+                if let place = place(destination: destination, agent: chosen, inCopy: draft.inCopy) {
+                    Text(place.label)
+                        .textStyle(.detail)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help(place.help)
+                }
 
                 Spacer(minLength: Spacing.s)
 
@@ -157,6 +170,42 @@ struct DraftControls: View {
             .padding(.trailing, Spacing.s)
             .frame(height: Metrics.tileHeaderHeight)
         }
+    }
+}
+
+extension DraftControls {
+    fileprivate struct Place {
+        let label: String
+        let help: String
+    }
+
+    fileprivate var inCopy: Binding<Bool> {
+        Binding(get: { library.draft?.inCopy ?? false }, set: { library.draft?.inCopy = $0 })
+    }
+
+    fileprivate func place(destination: Project?, agent: AgentKind, inCopy: Bool) -> Place? {
+        if inCopy, destination != nil {
+            return Place(
+                label: String(localized: "in a copy"),
+                help: String(localized: "It works in its own copy, so the project's folder stays as it is."))
+        }
+        if library.usesCopy(in: destination, agent: agent) {
+            if let destination, let occupant = library.occupant(of: destination), agent != .deepseek {
+                return Place(
+                    label: String(localized: "in a copy"),
+                    help: String(
+                        localized:
+                            "“\(occupant.title)” is working in \(destination.name)'s folder, so this one gets its own copy."
+                    ))
+            }
+            return Place(
+                label: String(localized: "in its own folder"),
+                help: String(localized: "DeepSeek sessions work in a folder of their own."))
+        }
+        guard destination == nil else { return nil }
+        return Place(
+            label: String(localized: "in your home folder"),
+            help: String(localized: "With no project, the agent works in your home folder, like a new terminal tab."))
     }
 }
 
@@ -223,10 +272,11 @@ struct EmptyProjectView: View {
         project.kind == .quick
             ? String(
                 localized:
-                    "A session with no project, in its own empty folder. Pages, images or videos it makes show up as its result."
+                    "A session with no project works in your home folder, like a new terminal tab."
             )
             : String(
                 localized:
-                    "Each session gets its own copy of \(project.name) and its own agent. Try a few, keep the best.")
+                    "A session works in \(project.name) itself. Start another while it's open and that one gets its own copy, to try ideas side by side."
+            )
     }
 }

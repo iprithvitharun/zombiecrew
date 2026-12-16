@@ -103,7 +103,7 @@ public struct HookEvent: Equatable, Sendable {
     }
 }
 
-/// Writes the `harmonic` helper that agents' hooks call, and the hooks file Claude loads with `--settings`.
+/// Writes the `crew` helper that agents' hooks call, and the hooks file Claude loads with `--settings`.
 public enum Helper {
     public static func install(paths: AppPaths) throws {
         let files = FileManager.default
@@ -112,7 +112,20 @@ public enum Helper {
         }
         try script.write(to: paths.helper, atomically: true, encoding: .utf8)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: paths.helper.path)
+        try linkLegacyName(paths: paths)
         try claudeSettings(helper: paths.helper.path).write(to: paths.claudeSettings, options: .atomic)
+    }
+
+    /// The command was `harmonic` before D43. Conversations that began then were told that name, so
+    /// it stays as a link to `crew`, made beside it and renamed over the old script in one step.
+    static func linkLegacyName(paths: AppPaths) throws {
+        let link = paths.legacyHelper
+        let pending = paths.bin.appending(path: ".harmonic-\(UUID().uuidString)")
+        try FileManager.default.createSymbolicLink(atPath: pending.path, withDestinationPath: paths.helper.lastPathComponent)
+        guard rename(pending.path, link.path) == 0 else {
+            try? FileManager.default.removeItem(at: pending)
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     /// Hooks add to the user's own Claude hooks; `--settings` merges rather than replaces. Listing
@@ -125,7 +138,10 @@ public enum Helper {
         let hooks = events.mapValues { event in
             [["hooks": [["type": "command", "command": "\(helper.shellQuoted) hook \(event)"]]]]
         }
-        let reading = ["Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)"]
+        let reading = [
+            "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
+            "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
+        ]
         return try JSONSerialization.data(
             withJSONObject: ["hooks": hooks, "permissions": ["allow": reading]], options: [.prettyPrinted, .sortedKeys])
     }
@@ -135,7 +151,7 @@ public enum Helper {
     static let script = #"""
         #!/bin/bash
         # Lets an idea's agent talk to the app. Written by the app at launch; edits are overwritten.
-        # Run `harmonic help` for the commands.
+        # Run `crew help` for the commands.
 
         usage() {
           cat <<'USAGE'
@@ -151,17 +167,17 @@ public enum Helper {
 
         control() {
           if [ -z "$HARMONIC_REQUESTS" ] || [ -z "$HARMONIC_REPLIES" ] || [ -z "$HARMONIC_IDEA_ID" ]; then
-            echo "harmonic: run this in one of the app's sessions" >&2; exit 2
+            echo "crew: run this in one of the app's sessions" >&2; exit 2
           fi
           if [ $# -gt \#(ControlRequest.maxArguments) ]; then
-            echo "harmonic: more than \#(ControlRequest.maxArguments) words; put the task in quotes" >&2; exit 2
+            echo "crew: more than \#(ControlRequest.maxArguments) words; put the task in quotes" >&2; exit 2
           fi
           id="$(date +%s)-$$-$RANDOM$RANDOM"
           request="$HARMONIC_REQUESTS/$HARMONIC_IDEA_ID.$id.request"
           printf '%s\0' "$PWD" "$@" > "$HARMONIC_REQUESTS/.$id" || exit 1
           if [ "$(wc -c < "$HARMONIC_REQUESTS/.$id")" -gt \#(ControlRequest.maxBytes) ]; then
             rm -f "$HARMONIC_REQUESTS/.$id"
-            echo "harmonic: that's too long; keep it under \#(ControlRequest.maxBytes / 1024) KB" >&2; exit 2
+            echo "crew: that's too long; keep it under \#(ControlRequest.maxBytes / 1024) KB" >&2; exit 2
           fi
           mv "$HARMONIC_REQUESTS/.$id" "$request" || exit 1
           reply="$HARMONIC_REPLIES/$id"
@@ -174,12 +190,12 @@ public enum Helper {
             sleep 0.05
           done
           rm -f "$request"
-          echo "harmonic: the app didn't answer. Is it open?" >&2; exit 1
+          echo "crew: the app didn't answer. Is it open?" >&2; exit 1
         }
 
         case "$1" in
           show)
-            [ -n "$2" ] || { echo "usage: harmonic show <file or url>" >&2; exit 2; }
+            [ -n "$2" ] || { echo "usage: crew show <file or url>" >&2; exit 2; }
             case "$2" in http://*|https://*|/*) target="$2" ;; *) target="$PWD/$2" ;; esac
             printf '%s' "$target" | post show ;;
           hook)

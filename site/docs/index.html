@@ -34,7 +34,8 @@
     <b>On this page</b>
     <a href="#install">Install</a>
     <a href="#sessions">Sessions</a>
-    <a href="#copies">Copies</a>
+    <a href="#folders">Where sessions work</a>
+    <a href="#terminal">Terminal conversations</a>
     <a href="#watching">Watching the crew</a>
     <a href="#results">Results</a>
     <a href="#remote">Remote Control</a>
@@ -58,25 +59,39 @@
 
     <section id="sessions">
       <h2>Sessions</h2>
-      <p>A session is one agent working on one task, in its own terminal and its own copy of the project.</p>
+      <p>A session is one agent working on one task, in its own terminal: in the project, or in a copy of it when another session already works there.</p>
       <ul>
         <li><kbd>⌘T</kbd> adds a session as a new tile, with a prompt line already focused. Type the task and press Return. Press Return on an empty line to open the agent and type to it directly; Esc cancels.</li>
         <li>The project comes from what you type: "fix the footer in meal-planner" goes to meal-planner. A chip on the line shows the guess; click it only if it's wrong. Otherwise the session goes to the project you're looking at.</li>
-        <li><kbd>⌘N</kbd> starts a session with no project, in its own empty folder, for a question or a one-off script.</li>
+        <li><kbd>⌘N</kbd> starts a session with no project. It works in your home folder, like a new terminal tab.</li>
         <li>The agent is your Default agent from Settings. Press <kbd>⌃1</kbd>, <kbd>⌃2</kbd> or <kbd>⌃3</kbd> on the prompt line to pick another for one session.</li>
         <li>Quit and reopen whenever you like: every agent picks up its own conversation where it left off.</li>
       </ul>
       <p>A Claude session takes the name you give it with Claude's <code>/rename</code>. Otherwise it's named after your first request.</p>
     </section>
 
-    <section id="copies">
-      <h2>Copies</h2>
-      <p>Agents never work in your original folder, so they can't trip over each other or over you.</p>
+    <section id="folders">
+      <h2>Where sessions work</h2>
+      <p>A session works in the real folder, the way a terminal tab does, so its conversation is where Claude expects it.</p>
       <ul>
-        <li><strong>A repository</strong> gets a git worktree on a branch of its own.</li>
-        <li><strong>Any other folder</strong> gets an APFS clone, which takes no extra space until something changes.</li>
+        <li><strong>In a project</strong>, the first session works in the project's own folder.</li>
+        <li><strong>With no project</strong>, sessions work in your home folder, as many at once as you like.</li>
+        <li><strong>A second session</strong> in a project while the first is open gets its own copy, so the two never edit the same files. The new-session line says "in a copy" before you press Return.</li>
+        <li><strong>To try something without touching the folder</strong>, choose Work in a Copy from the new-session line's project menu.</li>
       </ul>
-      <p>Claude Code asks whether you trust a folder the first time it sees one. ZombieCrew asks it once for the copies in its own folder, in a sheet where you answer Claude directly, instead of in every new session.</p>
+      <p>A copy of a repository is a git worktree on a branch of its own. A copy of any other folder is an APFS clone, which takes no extra space until something changes. DeepSeek sessions always get a folder of their own.</p>
+      <p>Closing a session that works in a real folder only stops its agent. The folder stays exactly where it is; only copies go to the Trash.</p>
+      <p>Claude Code asks whether you trust a folder the first time it sees one. ZombieCrew asks it once for all the copies in its own folder, in a sheet where you answer Claude directly.</p>
+    </section>
+
+    <section id="terminal">
+      <h2>Terminal conversations</h2>
+      <p>Move a Claude conversation between ZombieCrew and Ghostty, Terminal or any other terminal, either way.</p>
+      <ul>
+        <li><strong>Into ZombieCrew:</strong> press <kbd>⌘K</kbd>. Your recent Claude conversations are listed after your sessions, by their <code>/rename</code> name. Pick one and it carries on in a tile, in the folder it was started in.</li>
+        <li><strong>Back to a terminal:</strong> close the tile, then run <code>claude</code> in the same folder and use <code>/resume</code>.</li>
+      </ul>
+      <p class="tip">A conversation can only be open in one place at a time. One that's still running in a terminal is marked "open in another terminal": quit Claude there first.</p>
     </section>
 
     <section id="watching">
@@ -97,7 +112,7 @@
       <p>When an agent makes something you can look at, like a page, a video or an image, it shows as a chip in the tile's header.</p>
       <ul>
         <li><kbd>⌘↩</kbd> focuses on one session: its terminal on the left, its result on the right. <kbd>⌥⌘I</kbd> shows or hides the result, and <kbd>⌘R</kbd> reloads it.</li>
-        <li><kbd>⇧⌘C</kbd> compares results side by side. Keep This One, in the Idea menu, keeps the one you like.</li>
+        <li><kbd>⇧⌘C</kbd> compares results side by side. Keep This One, in the Idea menu, keeps a copy you like: it replaces the original, or merges a repository's branch. It waits until no session is working in the original folder.</li>
         <li>Under a video, <strong>Ask About This Frame</strong> saves the paused frame into the session's copy and types a line pointing the agent at it. <strong>Ask About the Whole Video</strong> saves a contact sheet of frames. Images get <strong>Ask About This Image</strong>. Nothing is sent until you add your question and press Return.</li>
       </ul>
     </section>
@@ -113,7 +128,7 @@
 
     <section id="closing">
       <h2>Closing and reopening</h2>
-      <p>Closing a session (<kbd>⇧⌘W</kbd>) stops its agent and moves its copy to the Trash, with Undo. It stays in Recently Closed for 30 days.</p>
+      <p>Closing a session (<kbd>⇧⌘W</kbd>) stops its agent, with Undo. A copy goes to the Trash; a real folder stays put. The session stays in Recently Closed for 30 days.</p>
       <ul>
         <li><kbd>⇧⌘T</kbd> reopens the last closed session, with its files and its conversation.</li>
         <li><kbd>⌘K</kbd> searches closed sessions too, by title, project and task.</li>
@@ -129,20 +144,21 @@
 
     <section id="command">
       <h2>The crew command</h2>
-      <p>Every session has a <code>harmonic</code> command on its <code>PATH</code>, so an agent can see and start sessions. Ask Claude on your phone to "start three more sessions to try other layouts" and it will.</p>
+      <p>Every session has a <code>crew</code> command on its <code>PATH</code>, so an agent can see and start sessions. Ask Claude on your phone to "start three more sessions to try other layouts" and it will.</p>
       <div class="term">
         <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Any session</span></div>
-<pre><code><span class="p">$</span> harmonic sessions                <span class="dim"># every session, its status and agent</span>
-<span class="p">$</span> harmonic projects                <span class="dim"># every project</span>
-<span class="p">$</span> harmonic new "TASK"             <span class="dim"># a new session in this project</span>
-<span class="p">$</span> harmonic new --project NAME "TASK"
-<span class="p">$</span> harmonic new --quick --agent codex "TASK"
-<span class="p">$</span> harmonic pin SESSION            <span class="dim"># and unpin</span>
-<span class="p">$</span> harmonic remote-control SESSION on|off
-<span class="p">$</span> harmonic add-project FOLDER</code></pre>
+<pre><code><span class="p">$</span> crew sessions                <span class="dim"># every session, its status and agent</span>
+<span class="p">$</span> crew projects                <span class="dim"># every project</span>
+<span class="p">$</span> crew new "TASK"             <span class="dim"># a new session in this project</span>
+<span class="p">$</span> crew new --copy "TASK"      <span class="dim"># in its own copy, even if the folder is free</span>
+<span class="p">$</span> crew new --project NAME "TASK"
+<span class="p">$</span> crew new --quick --agent codex "TASK"
+<span class="p">$</span> crew pin SESSION            <span class="dim"># and unpin</span>
+<span class="p">$</span> crew remote-control SESSION on|off
+<span class="p">$</span> crew add-project FOLDER</code></pre>
       </div>
       <p>There's no command to close or keep a session, type into one, remove a project or change Settings: those stay with you. ZombieCrew starts at most five sessions a minute this way, and a session started by an agent never takes your keyboard.</p>
-      <p class="tip">Claude is told about the command when a session starts. Codex and DeepSeek can use it too, when you ask them to.</p>
+      <p class="tip">Claude is told about the command when a session starts. Codex and DeepSeek can use it too, when you ask them to. The old name, <code>harmonic</code>, still works.</p>
     </section>
 
     <section id="keys">
@@ -158,7 +174,7 @@
           <tr><td><kbd>⌥⌘O</kbd></td><td>Open a folder by voice</td></tr>
           <tr><td><kbd>⇧⌘W</kbd></td><td>Close the session</td></tr>
           <tr><td><kbd>⌘J</kbd></td><td>Next session that needs you</td></tr>
-          <tr><td><kbd>⌘K</kbd></td><td>Go to a session or project</td></tr>
+          <tr><td><kbd>⌘K</kbd></td><td>Go to a session or project, or bring in a Claude conversation</td></tr>
           <tr><td><kbd>⇧⌘]</kbd> <kbd>⇧⌘[</kbd></td><td>Next and previous session</td></tr>
           <tr><td><kbd>⌘1</kbd>–<kbd>⌘9</kbd></td><td>Pick a session</td></tr>
           <tr><td><kbd>⇧⌘P</kbd></td><td>Pin or unpin the session</td></tr>
@@ -174,7 +190,7 @@
     <section id="updates">
       <h2>Updates and files</h2>
       <p>ZombieCrew checks for a new version and installs it when you quit, or straight away with <strong>Restart to Update</strong> in the ZombieCrew menu. It only accepts a download signed by the same developer. See what changed in the <a href="../changelog/">changelog</a>.</p>
-      <p>Sessions, the worktrees for repositories and sessions without a project live in <code>~/Library/Application Support/ZombieCrew</code>. A clone of any other folder sits next to the original, in a folder ending in <code>.ideas</code>.</p>
+      <p>ZombieCrew's list of sessions and the worktrees it makes for repositories live in <code>~/Library/Application Support/ZombieCrew</code>. A clone of any other folder sits next to the original, in a folder ending in <code>.ideas</code>. Frames saved for agents from a video go in <code>.zombiecrew/frames</code> in the session's folder, ignored by git.</p>
     </section>
   </article>
 </div>

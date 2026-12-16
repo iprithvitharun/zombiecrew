@@ -3,7 +3,7 @@ import Foundation
 import HarmonicCore
 import Workspace
 
-/// The `harmonic` command in a session's terminal: an agent can list, start and organize sessions
+/// The `crew` command in a session's terminal: an agent can list, start and organize sessions
 /// (D31), through the same code as the menus. It can't close, keep or type into a session. Any program
 /// on the Mac can leave a request, so each one is checked here, whoever sent it.
 extension Library {
@@ -80,13 +80,24 @@ extension Library {
         }
         controlStarts.append(.now)
 
-        let idea = startIdea(new.task, agent: agent, in: project, remoteControl: new.remoteControl, showing: false)
-        let place = project.map { "in \($0.name)" } ?? "with no project"
+        let idea = startIdea(
+            new.task, agent: agent, in: project, remoteControl: new.remoteControl, askedForCopy: new.copy,
+            showing: false)
+        let place =
+            switch (project, idea.isInPlace) {
+            case (let project?, true): "in \(project.name)'s own folder"
+            case (let project?, false): "in its own copy of \(project.name)"
+            case (nil, true): "with no project, in the home folder"
+            case (nil, false): "with no project, in its own folder"
+            }
         notice = Notice(message: String(localized: "“\(caller.title)” started “\(idea.title)”"))
         let copied = try await waitForCopy(of: idea)
 
         var lines = ["Started \(shortID(idea)) “\(idea.title)” \(place), with \(agent.displayName)."]
         if !copied { lines.append("It's still making its copy of the project.") }
+        if let project, !idea.isInPlace, !new.copy, let occupant = occupant(of: project), occupant.id != idea.id {
+            lines.append("It got a copy because “\(occupant.title)” is working in the folder itself.")
+        }
         if agent == .claude {
             lines.append(
                 usesRemoteControl(idea)
@@ -98,7 +109,7 @@ extension Library {
             }
         }
         if new.task.isEmpty { lines.append("It has no task, so it waits for a prompt.") }
-        lines.append("Run `harmonic sessions` to see how it's doing.")
+        lines.append("Run `crew sessions` to see how it's doing.")
         return lines.joined(separator: "\n")
     }
 
@@ -128,14 +139,14 @@ extension Library {
         switch choice {
         case .none: return nil
         case .caller:
-            // A quick session's "project" is just a home for folders: a new one gets its own folder too.
+            // A quick session's "project" is just a home for sessions with none: a new one has none either.
             return project(containing: caller.id).flatMap { $0.kind == .quick ? nil : $0 }
         case .named(let name):
             if name == "this" { return try destination(.caller, caller: caller, in: directory) }
             if name.contains("/") || name.hasPrefix("~") {
                 let path = Self.absolutePath(name, from: directory)
                 if let project = openProjects.first(where: { Self.realPath($0.path) == path }) { return project }
-                throw ControlError("\(path) isn't a project yet. Add it with `harmonic add-project \(name)`.")
+                throw ControlError("\(path) isn't a project yet. Add it with `crew add-project \(name)`.")
             }
             if name.compare(String(localized: "Quick Sessions"), options: .caseInsensitive) == .orderedSame {
                 return nil
@@ -146,7 +157,7 @@ extension Library {
             let names = openProjects.map(\.name).joined(separator: ", ")
             throw ControlError(
                 found.isEmpty
-                    ? "No project is called “\(name)”. Projects: \(names.isEmpty ? "none yet" : names). To add a folder, run `harmonic add-project FOLDER`."
+                    ? "No project is called “\(name)”. Projects: \(names.isEmpty ? "none yet" : names). To add a folder, run `crew add-project FOLDER`."
                     : "More than one project matches “\(name)”: \(found.map(\.name).joined(separator: ", ")).")
         }
     }
@@ -165,7 +176,7 @@ extension Library {
         if let switching = switchingRemoteControl[idea.id] {
             if await switching.value { return "Remote Control is \(state) for “\(idea.title)”, in the same conversation." }
             if !remoteControlWaiting.contains(idea.id) {
-                return "Remote Control didn't turn \(state) for “\(idea.title)”. Run `harmonic sessions` to see where it is."
+                return "Remote Control didn't turn \(state) for “\(idea.title)”. Run `crew sessions` to see where it is."
             }
         }
         if remoteControlWaiting.contains(idea.id) {
@@ -186,7 +197,7 @@ extension Library {
         }
         let project = await open(URL(filePath: path, directoryHint: .isDirectory), showing: false)
         notice = Notice(message: String(localized: "Added “\(project.name)”"))
-        return "Added “\(project.name)” as a project. Start sessions in it with `harmonic new --project \"\(project.name)\" TASK`."
+        return "Added “\(project.name)” as a project. Start sessions in it with `crew new --project \"\(project.name)\" TASK`."
     }
 
     // MARK: Listing
@@ -211,7 +222,7 @@ extension Library {
     }
 
     private func projectsTable() -> String {
-        guard !projects.isEmpty else { return "No projects yet. Add one with `harmonic add-project FOLDER`." }
+        guard !projects.isEmpty else { return "No projects yet. Add one with `crew add-project FOLDER`." }
         var table = [["NAME", "SESSIONS", "FOLDER"]]
         for project in openProjects + (quickProject.map { [$0] } ?? []) {
             let folder = project.kind == .quick ? "(sessions with no project)" : project.path
@@ -262,8 +273,8 @@ extension Library {
         if byTitle.count == 1 { return byTitle[0] }
         throw ControlError(
             byTitle.isEmpty
-                ? "No session matches “\(reference)”. Run `harmonic sessions` for their IDs."
-                : "More than one session is called “\(reference)”. Use its ID from `harmonic sessions`.")
+                ? "No session matches “\(reference)”. Run `crew sessions` for their IDs."
+                : "More than one session is called “\(reference)”. Use its ID from `crew sessions`.")
     }
 
     private func idea(_ id: UUID) -> Idea? {

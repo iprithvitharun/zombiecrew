@@ -1,35 +1,41 @@
+import AgentKit
 import HarmonicCore
 import HarmonicDesign
 import SwiftUI
 
 /// ⌘K: type a few letters of a session or project and press Return to go there (D28), or of a
-/// closed session to reopen it with its conversation (D39). With nothing typed it lists sessions
-/// that need you first, then the newest, then projects, then the sessions closed most recently.
+/// closed session to reopen it with its conversation (D39), or of a Claude conversation from a
+/// terminal to bring it in (D42). With nothing typed it lists sessions that need you first, then the
+/// newest, then projects, then the sessions closed most recently, then recent conversations.
 struct GoToPalette: View {
     @Environment(Library.self) private var library
     @State private var query = ""
     @State private var highlighted = 0
+    @State private var conversations: [ClaudeConversation] = []
     @FocusState private var isFocused: Bool
 
     private enum Item: Identifiable {
         case session(Idea, Project)
         case project(Project)
         case closed(ClosedIdea, Project)
+        case conversation(ClaudeConversation)
 
-        var id: UUID {
+        var id: String {
             switch self {
-            case .session(let idea, _): idea.id
-            case .project(let project): project.id
-            case .closed(let closed, _): closed.id
+            case .session(let idea, _): idea.id.uuidString
+            case .project(let project): project.id.uuidString
+            case .closed(let closed, _): "closed-" + closed.id.uuidString
+            case .conversation(let conversation): "claude-" + conversation.id
             }
         }
 
-        /// Open sessions, then projects, then closed sessions, when they match equally well.
+        /// Open sessions, then projects, then closed sessions, then conversations, when they match equally well.
         var rank: Int {
             switch self {
             case .session: 0
             case .project: 1
             case .closed: 2
+            case .conversation: 3
             }
         }
     }
@@ -37,7 +43,7 @@ struct GoToPalette: View {
     var body: some View {
         let items = matches
         VStack(spacing: 0) {
-            TextField("Go to a session or project, or reopen one", text: $query)
+            TextField("Go to a session, a project or a Claude conversation", text: $query)
                 .textFieldStyle(.plain)
                 .textStyle(.heading)
                 .focused($isFocused)
@@ -76,6 +82,7 @@ struct GoToPalette: View {
         // Tinted with the window colour: over busy terminals, clear glass let their text show through.
         .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.75)), in: Shapes.card)
         .onAppear { isFocused = true }
+        .task { conversations = await library.conversationsToBringIn() }
         .onChange(of: query) { highlighted = 0 }
         .onExitCommand { library.isShowingGoTo = false }
     }
@@ -106,6 +113,19 @@ struct GoToPalette: View {
                 )
                 .textStyle(.detail)
                 .lineLimit(1)
+            case .conversation(let conversation):
+                Image(systemName: "terminal")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Text(conversation.title).textStyle(.body).lineLimit(1)
+                Text(
+                    conversation.isRunningElsewhere
+                        ? "\(Self.shortFolder(conversation.folder)) · open in another terminal"
+                        : "\(Self.shortFolder(conversation.folder)) · \(conversation.lastUsed.formatted(.relative(presentation: .named)))"
+                )
+                .textStyle(.detail)
+                .lineLimit(1)
+                .truncationMode(.middle)
             }
             Spacer(minLength: Spacing.s)
         }
@@ -123,6 +143,7 @@ struct GoToPalette: View {
         let closed = library.reopenable.compactMap { closed in
             library.projects.first { $0.id == closed.projectID }.map { Item.closed(closed, $0) }
         }
+        let fromTerminals = conversations.map(Item.conversation)
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !needle.isEmpty else {
             let waiting = Set(library.waitingIdeas.map(\.id))
@@ -131,9 +152,9 @@ struct GoToPalette: View {
                 if waiting.contains(a.id) != waiting.contains(b.id) { return waiting.contains(a.id) }
                 return a.createdAt > b.createdAt
             }
-            return ordered + projects + closed.prefix(5)
+            return ordered + projects + closed.prefix(5) + fromTerminals.prefix(5)
         }
-        return (sessions + projects + closed)
+        return (sessions + projects + closed + fromTerminals)
             .compactMap { item in score(item, for: needle).map { (item, $0) } }
             .sorted { ($0.1, $0.0.rank) < ($1.1, $1.0.rank) }
             .map(\.0)
@@ -146,6 +167,8 @@ struct GoToPalette: View {
             case .project(let project): (project.name.lowercased(), "")
             case .closed(let closed, let project):
                 (closed.idea.title.lowercased(), "\(project.name) \(closed.idea.task)".lowercased())
+            case .conversation(let conversation):
+                (conversation.title.lowercased(), "\(conversation.folder) \(conversation.firstPrompt)".lowercased())
             }
         let words = name.split { !($0.isLetter || $0.isNumber) }
         if words.contains(where: { $0.hasPrefix(needle) }) { return 0 }
@@ -162,6 +185,14 @@ struct GoToPalette: View {
         case .session(let idea, _): library.go(to: idea)
         case .project(let project): library.scope = .project(project.id)
         case .closed(let closed, _): library.reopen(closed)
+        case .conversation(let conversation): library.bringIn(conversation)
         }
+    }
+
+    /// "~/Documents/GitHub/app" for a folder in the home folder.
+    private static func shortFolder(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 }

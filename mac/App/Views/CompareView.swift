@@ -65,7 +65,7 @@ private struct CompareCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .textBackgroundColor))
 
-            if session.result != nil {
+            if session.result != nil, !idea.isInPlace {
                 Button("Keep this one") { library.keep(idea) }
                     .buttonStyle(.glass)
                     .controlSize(.large)

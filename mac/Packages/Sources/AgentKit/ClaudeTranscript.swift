@@ -29,6 +29,12 @@ public enum ClaudeTranscript {
         read(file, from: offset, find: lastRemoteControl)
     }
 
+    /// The last `/rename` name anywhere in `data`, such as the end of a transcript (D42).
+    static func lastTitle(in data: Data) -> String? {
+        let data = Data(data)  // Indices from zero.
+        return lastTitle(in: data, within: data.startIndex..<data.endIndex)
+    }
+
     private static func lastTitle(in data: Data, within range: Range<Int>) -> String? {
         lastRecord(in: data, within: range, marker: #""custom-title""#) { record in
             guard record["type"] as? String == "custom-title",

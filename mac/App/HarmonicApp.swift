@@ -142,9 +142,9 @@ private struct HarmonicCommands: Commands {
             }
         }
         CommandMenu("Go") {
-            Button("Go to Session or Project…") { library.isShowingGoTo.toggle() }
+            // Also brings in Claude conversations from terminals, so it works with no project yet (D42).
+            Button("Go To…") { library.isShowingGoTo.toggle() }
                 .keyboardShortcut("k")
-                .disabled(library.projects.isEmpty)
             Button("Next Session That Needs You") { library.jumpToWaiting() }
                 .keyboardShortcut("j")
             Divider()
@@ -163,9 +163,9 @@ private struct HarmonicCommands: Commands {
 
     private var selectedSession: IdeaSession? { library.selectedIdea.flatMap { library.sessions[$0.id] } }
 
-    /// Quick sessions have no original to keep them over.
+    /// Only a copy has an original to keep it over: not a quick session, nor one working in place (D42).
     private var canKeep: Bool {
         guard let idea = library.selectedIdea, let project = library.project(containing: idea.id) else { return false }
-        return project.kind != .quick
+        return project.kind != .quick && !idea.isInPlace
     }
 }

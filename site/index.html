@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ZombieCrew: run a crew of coding agents on your Mac</title>
-<meta name="description" content="ZombieCrew runs Claude Code and Codex side by side on your Mac, each in its own live terminal and its own copy of your project.">
+<meta name="description" content="ZombieCrew runs Claude Code and Codex side by side on your Mac, each in its own live terminal, right in your projects.">
 <meta property="og:title" content="ZombieCrew: run a crew of coding agents">
-<meta property="og:description" content="Claude Code and Codex side by side, each in its own live terminal and its own copy of your project.">
+<meta property="og:description" content="Claude Code and Codex side by side on your Mac, each in its own live terminal.">
 <meta property="og:image" content="assets/icon.png">
 <link rel="icon" href="assets/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -29,7 +29,7 @@
   <main class="wrap hero" id="top">
     <div>
       <h1 class="display">Run a crew of coding agents. <span>Keep the best work.</span></h1>
-      <p class="lede">ZombieCrew runs Claude Code and Codex side by side, each in its own live terminal and its own copy of your project. <kbd>⌘J</kbd> takes you to the one that needs you.</p>
+      <p class="lede">ZombieCrew runs Claude Code and Codex side by side, each in its own live terminal, right in your projects. <kbd>⌘J</kbd> takes you to the one that needs you.</p>
       <div class="cta-row">
         <a class="btn" href="https://zombiecrew-updates.netlify.app/ZombieCrew.dmg"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M5.5 8.8 10 13.2l4.5-4.4M4 17h12"/></svg>Download for Mac</a>
         <span class="req">macOS 26 or later · free</span>
@@ -78,13 +78,13 @@
   <div class="wrap">
     <div class="band-head">
       <h2 class="display" id="what-title">A crew, <em>not a queue.</em></h2>
-      <p>Start as many agents as you like. Each one works in its own copy of your project, and you watch them all at once.</p>
+      <p>Start as many agents as you like, and watch them all at once. Each one that would share a folder gets its own copy of it.</p>
     </div>
     <div class="cards">
       <div class="card">
-        <span class="kicker">its own copy</span>
-        <h3>No agent trips over another</h3>
-        <p>A git worktree on its own branch for a repository, an APFS clone for any other folder. Compare the results and keep the one you like.</p>
+        <span class="kicker">your real folder</span>
+        <h3>Works where you work</h3>
+        <p>A session works in the project itself, like a terminal tab. Start a second one and it gets its own copy, so agents never trip over each other.</p>
       </div>
       <div class="card">
         <span class="kicker warm">⌘J</span>
@@ -97,9 +97,9 @@
         <p>Turn it on per Claude session and carry on the same conversation away from your desk.</p>
       </div>
       <div class="card">
-        <span class="kicker">⌘T</span>
-        <h3>A new session in one line</h3>
-        <p>Type the task and press Return. ZombieCrew works out the project from what you typed.</p>
+        <span class="kicker">⌘K</span>
+        <h3>Bring in your terminal sessions</h3>
+        <p>Claude conversations from Ghostty or Terminal show up in ⌘K. Pick one and it carries on in a tile, in its own folder.</p>
       </div>
       <div class="card">
         <span class="kicker">Pinned</span>
@@ -126,10 +126,10 @@
     <div class="term">
       <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Any session</span></div>
 <pre><code><span class="dim"># Every agent has the crew's command on its PATH</span>
-<span class="p">$</span> harmonic sessions
-<span class="p">$</span> harmonic new "try a dark mode for the hero"
-<span class="p">$</span> harmonic pin <span class="dim">SESSION</span>
-<span class="p">$</span> harmonic remote-control <span class="dim">SESSION</span> on
+<span class="p">$</span> crew sessions
+<span class="p">$</span> crew new --copy "try a dark mode for the hero"
+<span class="p">$</span> crew pin <span class="dim">SESSION</span>
+<span class="p">$</span> crew remote-control <span class="dim">SESSION</span> on
 
 <span class="dim"># Closing, keeping and typing into sessions</span>
 <span class="dim"># stay with you, at the Mac.</span></code></pre>
