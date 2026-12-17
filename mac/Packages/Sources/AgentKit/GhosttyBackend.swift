@@ -14,7 +14,7 @@ final class GhosttyBackend: TerminalBackend {
     weak var owner: AgentTerminal? {
         didSet { links.owner = owner }
     }
-    let surface: AppTerminalView
+    let surface: SurfaceView
     var view: NSView { surface }
     var backgroundColor: NSColor { GhosttyTheming.backgroundColor }
     var processID: pid_t? { pipe.processID }
@@ -27,6 +27,8 @@ final class GhosttyBackend: TerminalBackend {
     private let pipe: ProcessPipe
     private let session: InMemoryTerminalSession
     private let links = LinkHandler()
+    /// Calls off an agent still waiting for its surface's size.
+    private var cancelPendingStart: (() -> Void)?
 
     init() {
         let pipe = ProcessPipe()
@@ -35,7 +37,7 @@ final class GhosttyBackend: TerminalBackend {
             write: { data in pipe.write(data) },
             resize: { viewport in pipe.resize(viewport) })
         pipe.session = session
-        surface = AppTerminalView(frame: NSRect(x: 0, y: 0, width: 480, height: 640))
+        surface = SurfaceView(frame: NSRect(x: 0, y: 0, width: 480, height: 640))
         // Our fork's setting (D27): output frames draw on Ghostty's renderer thread, not ours.
         surface.drawsOutputOnRendererThread = true
         surface.controller = GhosttyTheming.controller
@@ -46,12 +48,50 @@ final class GhosttyBackend: TerminalBackend {
         }
     }
 
-    func start(_ plan: LaunchPlan) { pipe.start(plan) }
+    /// The agent starts once the surface's size has settled in a window. A tile asks for its agent
+    /// as it appears, before layout, while the surface still has its placeholder frame, and layout
+    /// can pass through that frame again on the way to the real one. An agent started at the
+    /// placeholder size (55x18) draws its first screen for it; when the real size arrives the
+    /// terminal rewraps those lines, and the spilled characters and duplicated status lines stay
+    /// on screen (17 Dec). So the agent waits until the size has held for a moment. A surface that
+    /// never gets a size (it isn't shown) starts its agent after a second anyway.
+    func start(_ plan: LaunchPlan) {
+        var started = false
+        var settle: Task<Void, Never>?
+        let finish = { [weak self] in
+            started = true
+            settle?.cancel()
+            self?.surface.onResize = nil
+            self?.cancelPendingStart = nil
+        }
+        let begin = { [pipe] in
+            guard !started else { return }
+            finish()
+            pipe.start(plan)
+        }
+        cancelPendingStart = finish
+        let waitForQuiet = {
+            settle?.cancel()
+            settle = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(80))
+                if !Task.isCancelled { begin() }
+            }
+        }
+        surface.onResize = waitForQuiet
+        if surface.window != nil { waitForQuiet() }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            begin()
+        }
+    }
 
     /// Straight to the agent's PTY, the way SwiftTerm's `send` does: not through Ghostty's key path.
     func send(_ bytes: [UInt8]) { pipe.send(bytes[...]) }
 
-    func stop() { pipe.stop() }
+    func stop() {
+        cancelPendingStart?()
+        pipe.stop()
+    }
 
     private func handle(_ event: ProcessPipe.Event) {
         switch event {
@@ -62,6 +102,19 @@ final class GhosttyBackend: TerminalBackend {
         case .exit(let code): owner?.exited(code)
         case .failure(let message): owner?.failed(message)
         }
+    }
+}
+
+/// Ghostty's view, telling the backend each time its size changes in a window. Ghostty sends the
+/// new grid size to the PTY inside `setFrameSize`, so by the time `onResize` runs the PTY has it.
+@MainActor
+final class SurfaceView: AppTerminalView {
+    var onResize: (() -> Void)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard window != nil, newSize.width > 0, newSize.height > 0 else { return }
+        onResize?()
     }
 }
 
@@ -101,6 +154,7 @@ final class ProcessPipe: LocalProcessDelegate, @unchecked Sendable {
     private var process: LocalProcess?
     private var size = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
     private var outputInFlight = false
+    private var early: [UInt8] = []
     private var _reportsOutput = false
 
     var reportsOutput: Bool {
@@ -116,11 +170,23 @@ final class ProcessPipe: LocalProcessDelegate, @unchecked Sendable {
         process.startProcess(
             executable: plan.executable, args: plan.arguments, environment: plan.environment,
             currentDirectory: plan.directory)
+        let held = lock.withLock {
+            defer { early = [] }
+            return early
+        }
+        if !held.isEmpty { process.send(data: held[...]) }
     }
 
     func stop() { lock.withLock { process }?.terminate() }
 
-    func send(_ bytes: ArraySlice<UInt8>) { lock.withLock { process }?.send(data: bytes) }
+    /// Keys typed while the agent waits to start (GhosttyBackend.start) are held, then sent.
+    func send(_ bytes: ArraySlice<UInt8>) {
+        let process = lock.withLock {
+            if self.process == nil { early.append(contentsOf: bytes) }
+            return self.process
+        }
+        process?.send(data: bytes)
+    }
 
     /// Keys and pastes from the Ghostty surface.
     func write(_ data: Data) {
