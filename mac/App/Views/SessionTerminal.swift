@@ -14,24 +14,19 @@ struct SessionTerminal: View {
     var takesFocus = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            if session.status == .needsYou, let detail = session.detail {
-                Label(detail, systemImage: "exclamationmark.bubble")
-                    .textStyle(.detail)
-                    .foregroundStyle(Status.needsYou.color)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Spacing.m)
-                    .padding(.vertical, Spacing.xs)
-            }
-            // Clicking into a terminal selects its idea, so menus and shortcuts act on the one you're typing in.
-            // The new-session line and the Go To palette keep the keyboard while they're open.
-            TerminalHost(terminal: session.terminal, takesFocus: takesFocus && !library.isTyping) {
-                library.select(idea)
-            }
-                .padding(Spacing.s)
+        // Clicking into a terminal selects its idea, so menus and shortcuts act on the one you're typing in.
+        // The new-session line and the Go To palette keep the keyboard while they're open.
+        TerminalHost(terminal: session.terminal, takesFocus: takesFocus && !library.isTyping) {
+            library.select(idea)
         }
+        .padding(Spacing.s)
         .background(Color(nsColor: session.terminal.backgroundColor))
+        // What the agent is waiting for floats over the terminal's top lines instead of taking rows
+        // from it: a terminal that shrinks and grows as the agent asks and answers makes it redraw
+        // mid-stream, and the agent's question is at the bottom anyway (17 Dec).
+        .overlay(alignment: .top) {
+            if session.status == .needsYou, let detail = session.detail { waitingNote(detail) }
+        }
         .overlay(alignment: .bottom) {
             if hasStopped { restartBar }
         }
@@ -42,6 +37,26 @@ struct SessionTerminal: View {
 
     /// The agent ran and ended (it closed, crashed, or asked to be restarted after an update).
     private var hasStopped: Bool { session.canStart && (session.status == .failed || session.detail != nil) }
+
+    private func waitingNote(_ detail: String) -> some View {
+        Label(detail, systemImage: "exclamationmark.bubble")
+            .textStyle(.detail)
+            .foregroundStyle(Status.needsYou.color)
+            .lineLimit(2)
+            .padding(.horizontal, Spacing.m)
+            .padding(.vertical, Spacing.xs)
+            // Solid, in the terminal's own colour, so the lines underneath don't show through.
+            .background(
+                Color(nsColor: session.terminal.backgroundColor),
+                in: .rect(cornerRadius: Radius.small))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.small)
+                    .strokeBorder(Status.needsYou.color.opacity(0.5), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+            .padding(Spacing.s)
+            .allowsHitTesting(false)
+    }
 
     private var restartBar: some View {
         HStack(spacing: Spacing.s) {

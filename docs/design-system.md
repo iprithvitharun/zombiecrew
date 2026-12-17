@@ -95,7 +95,7 @@ A 4-point grid.
 | Sidebar | 236 | 200 | 320 |
 | Focus: terminal | 720 | 420 | none |
 | Focus: result pane | 480 | 320 | none |
-| Grid tile | fills its cell | 320 wide, 240 high | none |
+| Grid tile | fills its cell | 320 wide, 380 high (about 20 terminal lines) | none |
 | Tile header | 36 high | | |
 | Result chip | 22 high; name up to 180 | | |
 | Tile edge | 1 pt hairline; 2 pt selected or needs you | | |
@@ -183,7 +183,7 @@ Every component is built on a native piece. Each one has a `#Preview` showing ev
 - Context menu: Reveal in Finder, Change colour, Remove from Harmonic.
 
 **`SessionGrid` / `SessionTile`** · native base: content cards in a scroll view (D24)
-- Tiles fill the window (`Tiling.columns`): up to four side by side as tall columns, then even rows (five are three over two, eight are four over four). If a tile would be narrower than 320 pt, the grid drops a column; if shorter than 240 pt, it scrolls.
+- Tiles fill the window (`Tiling.columns`): up to four side by side as tall columns, then even rows (five are three over two, eight are four over four). If a tile would be narrower than 320 pt, the grid drops a column; if shorter than 380 pt (about 20 terminal lines, room for an agent's output above its input box and status line), it scrolls.
 - One surface (D36): the header sits on the terminal's background, in the terminal's light or dark, with no divider. No footer.
 - Header: status dot · title (keeps its room first) · agent (and project, in Pinned and All Sessions; "Making a copy…" while the copy is made) · result chip · Remote Control on Claude sessions (on: `iphone.radiowaves.left.and.right` in the accent on an accent-quaternary capsule; off: `iphone.slash`, secondary; on its way: the new symbol, secondary, pulsing. D30, D34) · Pin (`pin`, accent `pin.fill` when pinned) · Focus (`arrow.up.left.and.arrow.down.right`) · ⋯ menu (Pin, Keep, Show in Finder, Close). Double-click the header to focus.
 - The buttons show on hover and on the selected tile, fading in with `select`; Remote Control that's on and a pin show always. Right-click has the same actions.

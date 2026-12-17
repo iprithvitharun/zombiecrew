@@ -2,6 +2,12 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## 0.2.2 · 17 Dec 2026
+
+- With six or more sessions, a new tile no longer garbles: no stray letters at the edge, no repeated status lines. Each agent now starts once its tile has its real size, instead of drawing its first screen for a placeholder size and redrawing over it.
+- Tiles stay tall enough for an agent's work: about 20 lines. With more sessions than fit, the grid scrolls instead of squeezing every terminal.
+- "Claude Code is asking something" now floats over the top of the tile instead of pushing the terminal down, so the terminal doesn't change size every time an agent asks and answers.
+
 ## 0.2.1 · 16 Dec 2026
 
 - Only one copy of ZombieCrew runs at a time. Opening a second one, from another folder or after granting a permission in System Settings, brings the open one forward instead of starting every session twice.

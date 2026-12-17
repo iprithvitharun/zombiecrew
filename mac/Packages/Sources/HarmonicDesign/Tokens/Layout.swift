@@ -45,8 +45,10 @@ public enum Metrics {
     /// Focus: the terminal gets the larger share; the result pane can be dragged wider or hidden.
     public static let focusTerminalWidth: (ideal: CGFloat, min: CGFloat) = (720, 420)
     public static let focusResultWidth: (ideal: CGFloat, min: CGFloat) = (480, 320)
-    /// A grid tile never gets shorter than this; past it, the grid scrolls.
-    public static let tileMinHeight: CGFloat = 240
+    /// A grid tile never gets shorter than this; past it, the grid scrolls. It leaves the terminal
+    /// about 20 lines: an agent's own input box and status line take about 8, and a terminal much
+    /// shorter than its live area can't redraw cleanly (17 Dec: at 240, eight tiles got 11 lines).
+    public static let tileMinHeight: CGFloat = 380
     /// Narrower than this and an agent's terminal gets too few columns; the grid drops a column instead.
     public static let tileMinWidth: CGFloat = 320
     /// A tile's header and result line.
