@@ -66,12 +66,12 @@ public enum Copies {
 
     /// Whether `idea`'s folder is a copy the app made, which it may put in the Trash or in the
     /// original's place (D42). Fails closed: never a session that works in place, and never the home
-    /// folder, the project's own folder or a folder holding either, however the path is spelled.
+    /// folder, the shared folder for sessions with no project, the project's own folder or a folder holding either, however the path is spelled.
     public static func isDisposable(_ idea: Idea, of project: Project) -> Bool {
         guard !idea.isInPlace else { return false }
         let copy = canonical(idea.copyPath)
         guard copy != "/", !copy.isEmpty else { return false }
-        for kept in [canonical(NSHomeDirectory()), canonical(project.path)] where kept == copy || kept.hasPrefix(copy + "/") {
+        for kept in [canonical(NSHomeDirectory()), canonical(AppPaths.workspace.path), canonical(project.path)] where kept == copy || kept.hasPrefix(copy + "/") {
             return false
         }
         return isWhereCopiesGo(copy)

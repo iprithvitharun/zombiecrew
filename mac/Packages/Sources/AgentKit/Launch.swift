@@ -112,7 +112,7 @@ public enum AgentLauncher {
         sessions and what each is doing; `crew projects` lists projects; `crew new [--project \
         NAME | --quick] [--copy] [--agent claude|codex|deepseek] [--no-remote-control] "TASK"` starts a \
         session with TASK as its first prompt, in this session's project unless told otherwise (--quick: \
-        no project, in the home folder; --copy: in its own copy), and a new Claude session opens from \
+        no project, in ~/ZombieCrew; --copy: in its own copy), and a new Claude session opens from \
         the phone through Remote Control unless --no-remote-control is given; \
         `crew pin SESSION` and `crew unpin SESSION`; `crew remote-control SESSION on|off`; \
         `crew add-project FOLDER`. SESSION is an ID from `crew sessions`, or `this`. Run \

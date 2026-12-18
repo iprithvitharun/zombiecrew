@@ -583,3 +583,10 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 **D43 · The agents' command is `crew`** (16 Dec 2026, renames D31's `harmonic`)
 - **Decision:** the helper on every session's `PATH` is `crew` (`crew sessions`, `crew new`…). `harmonic` stays as a link to it, so conversations that learned the old name still work, and the read-only commands are pre-allowed under both names. Frames for agents (D38) go in `.zombiecrew/frames`, since they now land in real project folders; the folder keeps its own `*` .gitignore. Internal names (the `HARMONIC_*` variables, Swift modules) stay.
 - **Why:** Prithvi chose the name. "harmonic" was the working name, and meant nothing to someone who only knows ZombieCrew.
+
+**D44 · Sessions with no project work in `~/ZombieCrew`** (18 Dec 2026, changes D42)
+
+- D42 put sessions with no project in the home folder, like terminal tabs. Claude Code never remembers a trust answer for the home folder ("Yes lasts for this session only"), so every one of them stopped on "Do you trust this folder?".
+- They now share one visible folder, `~/<app name>`, made on first use. The trust sheet asks about it once; Claude remembers. Like the home folder, it isn't watched for results (every other quick session's files would count) and is never trashed (`Copies.isDisposable`).
+- Sessions saved before this keep their folder: the folder is stored per session, so nothing running moves. ⌘K still resumes a home-folder conversation in the home folder, and one from `~/ZombieCrew` in Quick Sessions.
+- `/resume` inside a new session lists only `~/ZombieCrew`'s conversations. On Prithvi's Mac, `~/.claude/projects/-Users-ptharun-ZombieCrew` is a link to the home folder's, so both lists are one. Not built into the app: it relies on Claude's private folder layout.

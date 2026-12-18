@@ -87,7 +87,7 @@ extension Library {
             switch (project, idea.isInPlace) {
             case (let project?, true): "in \(project.name)'s own folder"
             case (let project?, false): "in its own copy of \(project.name)"
-            case (nil, true): "with no project, in the home folder"
+            case (nil, true): "with no project, in ~/\(AppPaths.workspace.lastPathComponent)"
             case (nil, false): "with no project, in its own folder"
             }
         notice = Notice(message: String(localized: "“\(caller.title)” started “\(idea.title)”"))

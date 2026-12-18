@@ -156,7 +156,8 @@ private struct TileHeader: View {
     }
 
     private var subtitle: String {
-        if session.isPreparing { return String(localized: "Making a copy…") }
+        // "Making a copy…" only when it is: a session in place, or one waiting on Claude's trust question, says "Starting…".
+        if session.isPreparing { return session.detail ?? String(localized: "Starting…") }
         guard showsProject, let project = library.project(containing: idea.id), project.kind != .quick else {
             return idea.agent.displayName
         }

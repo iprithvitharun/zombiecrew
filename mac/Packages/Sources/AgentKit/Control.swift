@@ -38,7 +38,7 @@ public enum ControlCommand: Equatable, Sendable {
         case caller
         /// A project's name or folder.
         case named(String)
-        /// No project: a quick session, in the home folder (D42).
+        /// No project: a quick session, in `~/ZombieCrew` (D42, D44).
         case none
     }
 
@@ -122,7 +122,7 @@ public enum ControlCommand: Equatable, Sendable {
           crew projects                       list projects
           crew new [options] [TASK]           start a session; TASK is its first prompt
               --project NAME        in this project (default: this session's project)
-              --quick               with no project, in the home folder
+              --quick               with no project, in ~/ZombieCrew
               --copy                in its own copy of the project, even if its folder is free
               --agent NAME          claude, codex or deepseek (default: the app's setting)
               --no-remote-control   don't open it from the phone (Claude only; on by default)

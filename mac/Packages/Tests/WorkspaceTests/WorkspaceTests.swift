@@ -128,8 +128,10 @@ struct CopiesTests {
         #expect(!Copies.isDisposable(strayIdea, of: project))
         #expect(throws: Copies.Failure.self) { try Copies.discard(strayIdea, of: project) }
         #expect(FileManager.default.fileExists(atPath: stray.path))
-        // Home and the disk's root are checked without ever being handed to anything that moves files.
-        for path in [NSHomeDirectory(), "/"] {
+        // Home, the shared folder for sessions with no project and the disk's root are checked without
+        // ever being handed to anything that moves files.
+        let shared = AppPaths.workspace.path
+        for path in [NSHomeDirectory(), "/", shared, shared + "/"] {
             let unflagged = Idea(title: "Old", task: "", agent: .claude, slug: "old", copyPath: path)
             #expect(!Copies.isDisposable(unflagged, of: project), "\(path)")
         }

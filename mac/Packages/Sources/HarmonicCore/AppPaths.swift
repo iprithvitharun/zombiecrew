@@ -49,6 +49,11 @@ public struct AppPaths: Sendable {
     /// Sessions with no project each get an empty folder in here.
     public var quickSessions: URL { root.appending(path: "Quick Sessions", directoryHint: .isDirectory) }
 
+    /// Where sessions with no project work, together, like terminal tabs: `~/ZombieCrew`. Claude Code
+    /// remembers its trust answer for this folder, which it never does for the home folder, so it asks
+    /// only once. Sessions started before 18 Dec 2026 keep working in the home folder.
+    public static var workspace: URL { .homeDirectory.appending(path: appName, directoryHint: .isDirectory) }
+
     /// Where a repo idea's worktree goes.
     public func worktree(project: Project, slug: String) -> URL {
         root.appending(path: "Worktrees/\(project.name)-\(project.id.uuidString.prefix(4))/\(slug)")

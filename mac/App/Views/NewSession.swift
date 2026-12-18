@@ -204,8 +204,8 @@ extension DraftControls {
         }
         guard destination == nil else { return nil }
         return Place(
-            label: String(localized: "in your home folder"),
-            help: String(localized: "With no project, the agent works in your home folder, like a new terminal tab."))
+            label: String(localized: "in ~/\(AppPaths.workspace.lastPathComponent)"),
+            help: String(localized: "With no project, the agent works in ~/\(AppPaths.workspace.lastPathComponent), alongside your other sessions with no project, like a new terminal tab."))
     }
 }
 
@@ -272,7 +272,7 @@ struct EmptyProjectView: View {
         project.kind == .quick
             ? String(
                 localized:
-                    "A session with no project works in your home folder, like a new terminal tab."
+                    "A session with no project works in ~/\(AppPaths.workspace.lastPathComponent), like a new terminal tab."
             )
             : String(
                 localized:

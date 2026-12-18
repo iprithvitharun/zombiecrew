@@ -415,7 +415,10 @@ final class Library {
             let (slug, path) = Copies.plan(for: project, title: title, paths: paths)
             made = Idea(title: title, task: task, agent: agent, slug: slug, copyPath: path.path)
         } else {
-            let folder = project.kind == .quick ? FileManager.default.homeDirectoryForCurrentUser.path : project.path
+            if project.kind == .quick {
+                try? FileManager.default.createDirectory(at: AppPaths.workspace, withIntermediateDirectories: true)
+            }
+            let folder = project.kind == .quick ? AppPaths.workspace.path : project.path
             made = Idea(title: title, task: task, agent: agent, slug: title.slugified, copyPath: folder)
             made.inPlace = true
         }
@@ -629,7 +632,7 @@ final class Library {
             }
             let folder = Copies.canonical(conversation.folder)
             let project: Project
-            if folder == Copies.canonical(NSHomeDirectory()) {
+            if folder == Copies.canonical(NSHomeDirectory()) || folder == Copies.canonical(AppPaths.workspace.path) {
                 project = makeQuickProject()
             } else if let holder = openProjects.first(where: {
                 let path = Copies.canonical($0.path)
@@ -897,18 +900,36 @@ final class Library {
             updateIdea(ideaID) { $0.remoteControl = options.remoteControl }
         }
         let plan = AgentLauncher.plan(for: idea, in: project, resume: resume, options: options, paths: paths)
-        // In the home folder every file you save anywhere would look like this session's result (D42).
-        let isHome = Copies.canonical(idea.copyPath) == Copies.canonical(NSHomeDirectory())
+        // In the home folder every file you save anywhere would look like this session's result (D42),
+        // and in the shared folder every other quick session's would.
+        let folder = Copies.canonical(idea.copyPath)
+        let isShared = folder == Copies.canonical(NSHomeDirectory()) || folder == Copies.canonical(AppPaths.workspace.path)
         session.start(
             plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl,
-            watchesFolder: !isHome)
+            watchesFolder: !isShared)
     }
 
     /// Claude asks "Do you trust this folder?" in every new copy unless a folder above it is trusted.
-    /// Harmonic's own folder holds every worktree and quick session, so one answer covers them all.
+    /// Harmonic's own folder holds every worktree, and `~/ZombieCrew` every session with no project,
+    /// so one answer for each covers them all.
     private func needsTrust(_ idea: Idea) -> Bool {
-        idea.agent == .claude && !asksTrustPerSession && idea.copyPath.hasPrefix(paths.root.path + "/")
+        idea.agent == .claude && !asksTrustPerSession && trustFolder(for: idea.copyPath) != nil
             && !ClaudeTrust.isTrusted(idea.copyPath)
+    }
+
+    /// The folder whose trust answer covers `path`, if the app asks about it up front.
+    private func trustFolder(for path: String) -> String? {
+        let workspace = AppPaths.workspace.path
+        if path == workspace || path.hasPrefix(workspace + "/") { return workspace }
+        return path.hasPrefix(paths.root.path + "/") ? paths.root.path : nil
+    }
+
+    /// The folder the trust sheet asks Claude about: the first held-back session's.
+    var askingTrustFor: String? {
+        awaitingTrust.lazy.compactMap { waiting in
+            self.project(containing: waiting.ideaID)?.ideas.first { $0.id == waiting.ideaID }
+                .flatMap { self.trustFolder(for: $0.copyPath) }
+        }.first
     }
 
     /// Claude has its answer, or the user will answer in each session: start the sessions held back.

@@ -2,6 +2,12 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## 0.2.3 · 18 Dec 2026
+
+- Sessions with no project now work in their own folder, `~/ZombieCrew`, instead of your home folder. Claude Code asks once whether to trust it and remembers, so new sessions start straight away. It never remembers a Yes for the home folder, so it asked every time.
+- Sessions you already have keep working where they are, and ⌘K still brings in conversations started in your home folder.
+- A session waiting to start says "Starting…" unless it really is making a copy.
+
 ## 0.2.2 · 17 Dec 2026
 
 - With six or more sessions, a new tile no longer garbles: no stray letters at the edge, no repeated status lines. Each agent now starts once its tile has its real size, instead of drawing its first screen for a placeholder size and redrawing over it.
