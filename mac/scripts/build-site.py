@@ -28,6 +28,9 @@ def releases():
         if match:
             current = (match.group(1), match.group(2).strip(), [])
             found.append(current)
+        elif line.strip() == "## Unreleased":
+            # Notes collecting for the next release: not published until renamed '## 1.2.3 · DATE'.
+            current = None
         elif line.startswith("## "):
             sys.exit(f"CHANGELOG.md: write release headings as '## 1.2.3 · 16 Dec 2026', not '{line}'")
         elif current:

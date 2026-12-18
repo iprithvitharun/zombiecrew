@@ -18,6 +18,7 @@ final class Updater {
     /// Says what a check from the menu found (the app shows it as a notice).
     @ObservationIgnored var report: (String) -> Void = { _ in }
     @ObservationIgnored private var staged: URL?
+    @ObservationIgnored private var isChecking = false
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
     private let paths: AppPaths
@@ -47,8 +48,15 @@ final class Updater {
     }
 
     func check(fromMenu: Bool) async {
-        guard isAvailable, state == .idle, let host = AppInfo.updatesHost else { return }
-        state = .checking
+        guard isAvailable, !isChecking, let host = AppInfo.updatesHost else { return }
+        // A waiting update keeps being checked against the feed: an app left open across several
+        // releases would otherwise install the first one it saw, not the latest.
+        let waiting: String? = if case .ready(let version) = state { version } else { nil }
+        let have = waiting ?? AppInfo.version
+        isChecking = true
+        defer { isChecking = false }
+        // While one waits, Restart to Update stays offered for it until a newer one is in hand.
+        if waiting == nil { state = .checking }
         do {
             let request = URLRequest(
                 url: host.appending(path: "latest.json"), cachePolicy: .reloadIgnoringLocalCacheData,
@@ -56,25 +64,30 @@ final class Updater {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.noFeed }
             let feed = try UpdateFeed(json: data)
-            guard UpdateFeed.isVersion(feed.version, newerThan: AppInfo.version) else {
-                state = .idle
-                if fromMenu { report(String(localized: "\(AppInfo.name) \(AppInfo.version) is the latest version.")) }
+            guard UpdateFeed.isVersion(feed.version, newerThan: have) else {
+                if waiting == nil { state = .idle }
+                if fromMenu {
+                    report(
+                        waiting.map { String(localized: "Version \($0) is ready. It installs when you quit, or choose Restart to Update.") }
+                            ?? String(localized: "\(AppInfo.name) \(AppInfo.version) is the latest version."))
+                }
                 return
             }
             let (zip, _) = try await URLSession.shared.download(from: feed.url)
-            let folder = work
+            // Each download in its own folder, so a failed one never touches the update already waiting.
+            let folder = work.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             let requirement = Self.requirement
-            let running = AppInfo.version
             let app = try await Task.detached {
-                try Self.unpack(zip: zip, into: folder, newerThan: running, requirement: requirement)
+                try Self.unpack(zip: zip, into: folder, newerThan: have, requirement: requirement)
             }.value
+            if let old = staged { try? FileManager.default.removeItem(at: old.deletingLastPathComponent()) }
             staged = app
             state = .ready(version: feed.version)
             if fromMenu {
                 report(String(localized: "Version \(feed.version) is ready. It installs when you quit, or choose Restart to Update."))
             }
         } catch {
-            state = .idle
+            if waiting == nil { state = .idle }
             let code = (error as NSError)
             Analytics.capture(.updateFailed(reason: "\(code.domain) \(code.code)"))
             if fromMenu { report(String(localized: "Couldn't check for updates. \(error.localizedDescription)")) }

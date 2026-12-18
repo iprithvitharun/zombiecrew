@@ -2,6 +2,10 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## Unreleased
+
+- An update that's waiting no longer goes stale. ZombieCrew keeps checking every 4 hours, and if a newer version comes out, it downloads that one in its place. Before, an app left open across several releases installed the first one it saw, so it took two restarts to reach the latest.
+
 ## 0.2.3 · 18 Dec 2026
 
 - Sessions with no project now work in their own folder, `~/ZombieCrew`, instead of your home folder. Claude Code asks once whether to trust it and remembers, so new sessions start straight away. It never remembers a Yes for the home folder, so it asked every time.
