@@ -117,7 +117,10 @@ public enum AgentLauncher {
         `crew pin SESSION` and `crew unpin SESSION`; `crew remote-control SESSION on|off`; \
         `crew add-project FOLDER`. SESSION is an ID from `crew sessions`, or `this`. Run \
         `crew help` for details. It can't close sessions or type into them: the user does that in \
-        the app. Don't use it unless the user asks for something it does.
+        the app. Don't use it unless the user asks for something it does. \
+        When you finish a video, image, PDF, 3D model or page for the user to look at, end your reply with \
+        its full path in backticks: \(appName) then shows a button that opens it beside this terminal, \
+        wherever it's saved. So never say you can't show or play a file.
         """
     }
 

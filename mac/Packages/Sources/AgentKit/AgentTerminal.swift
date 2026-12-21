@@ -35,8 +35,9 @@ public final class AgentTerminal {
     public var onClear: (() -> Void)?
     /// Something typed or pasted that hasn't been sent, which restarting the agent would lose.
     public private(set) var hasUnsentInput = false
-    /// A link was clicked. Return true to handle it (the app opens localhost links in the result pane).
-    public var onOpenLink: ((URL) -> Bool)?
+    /// A link or a file's path was ⌘-clicked, as it's written in the terminal. Return true to handle it
+    /// (the app opens localhost links and files it can show beside the terminal).
+    public var onOpenLink: ((String) -> Bool)?
     public var onExit: ((Int32?) -> Void)?
     /// The agent couldn't be started at all.
     public var onFailure: ((String) -> Void)?
@@ -112,7 +113,7 @@ public final class AgentTerminal {
         }
     }
     func output() { onOutput?() }
-    func openLink(_ url: URL) -> Bool { onOpenLink?(url) ?? false }
+    func openLink(_ link: String) -> Bool { onOpenLink?(link) ?? false }
 
     func exited(_ code: Int32?) {
         isRunning = false

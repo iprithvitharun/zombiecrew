@@ -64,10 +64,8 @@ private struct MainArea: View {
             case .grid:
                 SessionGrid(ideas: ideas, showsProject: library.selectedProject == nil)
             case .focus:
-                if let idea = library.selectedIdea, let session = library.sessions[idea.id],
-                    let project = library.project(containing: idea.id)
-                {
-                    FocusView(project: project, idea: idea, session: session)
+                if let idea = library.selectedIdea, let session = library.sessions[idea.id] {
+                    FocusView(idea: idea, session: session)
                         .id(idea.id)
                 }
             case .compare:
@@ -102,7 +100,6 @@ private struct MainToolbar: ToolbarContent {
     @Environment(Library.self) private var library
 
     var body: some ToolbarContent {
-        @Bindable var library = library
         let ideas = library.ideasInScope
         if library.shownLayout == .focus, ideas.count > 1 {
             ToolbarItem(placement: .principal) { IdeaTabs(ideas: ideas) }
@@ -128,25 +125,33 @@ private struct MainToolbar: ToolbarContent {
                 .help("New session (⌘T), or reopen a closed one (⇧⌘T)")
             }
         }
+        // In a tile the result is a chip in its header. Expanded, there's no header, so it's here (D45).
+        if library.shownLayout == .focus, !library.isShowingResult, let idea = library.selectedIdea,
+            let result = library.selectedResult
+        {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    library.openResult(of: idea)
+                } label: {
+                    ResultLabel(result: result)
+                }
+                .help("\(result.openVerb) \(result.label) beside the terminal (⌥⌘I)")
+            }
+        }
         if !ideas.isEmpty {
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
                 Picker("Layout", selection: layout) {
                     Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
-                    Label("Focus", systemImage: "rectangle.split.2x1").tag(Layout.focus)
+                    Label("Focus", systemImage: "rectangle").tag(Layout.focus)
                     if library.canCompare {
                         Label("Compare", systemImage: "rectangle.split.3x1").tag(Layout.compare)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelStyle(.iconOnly)
-                .help("Grid: every session. Focus: one, with its result (⌘↩). Compare: results side by side (⇧⌘C).")
-            }
-            if library.shownLayout == .focus {
-                ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: $library.isShowingResult) { Label("Result", systemImage: "sidebar.right") }
-                        .help("Show or hide the result (⌥⌘I)")
-                }
+                .help("Grid: every session. Focus: one, filling the window (⌘↩). Compare: results side by side (⇧⌘C).")
             }
         }
     }
@@ -181,6 +186,8 @@ private struct NoticeBar: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: notice.id) {
                 try? await Task.sleep(for: .seconds(6))
+                // Cancelled when another message takes its place, which has its own six seconds.
+                guard !Task.isCancelled else { return }
                 withAnimation(Motion.layout) { library.notice = nil }
             }
         }

@@ -590,3 +590,27 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - They now share one visible folder, `~/<app name>`, made on first use. The trust sheet asks about it once; Claude remembers. Like the home folder, it isn't watched for results (every other quick session's files would count) and is never trashed (`Copies.isDisposable`).
 - Sessions saved before this keep their folder: the folder is stored per session, so nothing running moves. ⌘K still resumes a home-folder conversation in the home folder, and one from `~/ZombieCrew` in Quick Sessions.
 - `/resume` inside a new session lists only `~/ZombieCrew`'s conversations. On Prithvi's Mac, `~/.claude/projects/-Users-ptharun-ZombieCrew` is a link to the home folder's, so both lists are one. Not built into the app: it relies on Claude's private folder layout.
+
+**D45 · The result opens when you ask, and finds what the agent made** (21 Dec 2026, changes D3 and D24)
+- **Decision:**
+  - Expanding a session gives its terminal the whole window. The result opens beside it only from its button (the tile's chip, or the toolbar when expanded), a ⌘-clicked link or path, or ⌥⌘I. It closes with its X, and never carries over to the next session. The placeholder for "no result yet" is gone.
+  - A video plays when you open it. One that arrives while the pane is open waits.
+  - When a turn ends, the app reads the agent's closing message from its hook (`last_assistant_message` from Claude, `last-assistant-message` from Codex) and shows the file it names (`ResultTarget.announced`). The file must exist, be a kind the app shows, and have changed since the last turn ended. A bare name is looked for only in the session's folder and in folders the message mentions. `crew show` in the same turn wins.
+  - A saved or shown localhost page is dropped once nothing answers there. A running page gives way to a finished video or model, or to a file saved outside the session's folder, not to its own images. A server is offered once, so one left running doesn't push out a newer video.
+- **Why:**
+  - Prithvi found the pane useless and cluttering: half the window was an empty placeholder. Prithvi had also made several videos in a session and couldn't play any. Claude saved them to Downloads, which isn't watched, and the session was stuck on a localhost page from a server that had stopped.
+- **Rejected:**
+  - Relying on the agent to run `crew show`: Claude's instructions never mentioned it, conversations keep the instructions they began with, and it would ask permission each time. The closing message works in every conversation.
+  - Watching Downloads and the Desktop: every file you save there would count.
+  - Removing the pane: playing what the agent made is the reason to have it.
+- **Known limit:** ⌘-click needs the path in one piece. A path the agent itself broke over two lines can't be followed.
+
+**D46 · The page scrolls; only the selected terminal keeps its own scroll** (22 Dec 2026, changes D24)
+- **Decision:**
+  - When the grid is taller than the window, a scroll moves the page unless the pointer is over the selected session's terminal. ⌥ always scrolls the page. When everything fits, each terminal scrolls under the pointer, as before.
+  - A scroll finishes where it began (`ScrollRouting`): a trackpad gesture with its momentum, or wheel clicks less than 0.3 s apart. So the selected terminal doesn't catch the page as it slides under the pointer.
+  - Selecting a session from the keyboard or ⌘K, starting one, and leaving Focus scroll the grid to it. Clicking a tile doesn't move it.
+  - `GridScroll` watches the app's own scroll events and passes them on, so it works the same with both terminal engines.
+- **Why:** Prithvi runs 15 to 18 sessions. Terminals cover the grid and each took every scroll, so there was nowhere to scroll the page from.
+- **Rejected:** wide margins or an always-visible scrollbar, which take room from the terminals and make you aim for a strip.
+- **Known cost:** with many sessions, reading back in a terminal takes a click on it first.

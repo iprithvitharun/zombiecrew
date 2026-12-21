@@ -148,9 +148,15 @@ private struct HarmonicCommands: Commands {
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
             .disabled(!library.canCompare)
-            Button(library.isShowingResult ? "Hide Result" : "Show Result") { library.isShowingResult.toggle() }
-                .keyboardShortcut("i", modifiers: [.command, .option])
-                .disabled(library.shownLayout != .focus)
+            Button(library.isShowingResult ? "Close Result" : "Open Result") {
+                if library.isShowingResult {
+                    library.closeResult()
+                } else if let idea = library.selectedIdea {
+                    library.openResult(of: idea)
+                }
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .disabled(library.selectedResult == nil)
             Button("Reload Result") { selectedSession?.reload() }
                 .keyboardShortcut("r")
                 .disabled(selectedSession?.result == nil)

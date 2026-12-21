@@ -11,6 +11,7 @@ struct SessionGrid: View {
     let ideas: [Idea]
     /// The All view names each tile's project.
     let showsProject: Bool
+    static let draftID = "draft"
 
     /// A session's tile, or the new session being typed (D28), which comes last.
     private enum Cell: Identifiable {
@@ -20,7 +21,7 @@ struct SessionGrid: View {
         var id: String {
             switch self {
             case .idea(let idea): idea.id.uuidString
-            case .draft: "draft"
+            case .draft: SessionGrid.draftID
             }
         }
     }
@@ -34,29 +35,45 @@ struct SessionGrid: View {
             }
             let gap = Spacing.s
             let fit = (proxy.size.height - gap * CGFloat(rows.count + 1)) / CGFloat(max(rows.count, 1))
-            ScrollView {
-                VStack(spacing: gap) {
-                    ForEach(rows, id: \.first?.id) { row in
-                        HStack(spacing: gap) {
-                            ForEach(row) { cell in
-                                switch cell {
-                                case .idea(let idea):
-                                    if let session = library.sessions[idea.id] {
-                                        SessionTile(idea: idea, session: session, showsProject: showsProject)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: gap) {
+                        ForEach(rows, id: \.first?.id) { row in
+                            HStack(spacing: gap) {
+                                ForEach(row) { cell in
+                                    switch cell {
+                                    case .idea(let idea):
+                                        if let session = library.sessions[idea.id] {
+                                            SessionTile(idea: idea, session: session, showsProject: showsProject)
+                                        }
+                                    case .draft:
+                                        DraftTile()
                                     }
-                                case .draft:
-                                    DraftTile()
                                 }
+                                // Keeps the last row's tiles the same width as the rest.
+                                ForEach(row.count..<columns, id: \.self) { _ in Color.clear }
                             }
-                            // Keeps the last row's tiles the same width as the rest.
-                            ForEach(row.count..<columns, id: \.self) { _ in Color.clear }
+                            .frame(height: max(fit, Metrics.tileMinHeight))
                         }
-                        .frame(height: max(fit, Metrics.tileMinHeight))
+                    }
+                    .padding(gap)
+                    .background {
+                        // While a new session is typed, no tile is selected, so the page scrolls everywhere.
+                        GridScroll(
+                            selected: library.draft == nil
+                                ? library.selectedIdea.flatMap { library.sessions[$0.id]?.terminal.view } : nil)
                     }
                 }
-                .padding(gap)
+                .scrollBounceBehavior(.basedOnSize)
+                .task(id: library.gridReveal) {
+                    guard let id = library.gridReveal else { return }
+                    // A tile that was just added needs a layout pass before it can be scrolled to.
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(Motion.layout) { reader.scrollTo(id) }
+                    library.gridReveal = nil
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
     }
 }
@@ -174,7 +191,7 @@ private struct ResultLink: View {
 
     var body: some View {
         Button {
-            library.focus(idea, showingResult: true)
+            library.openResult(of: idea)
         } label: {
             ViewThatFits(in: .horizontal) {
                 chip(showsLabel: true)
@@ -182,27 +199,40 @@ private struct ResultLink: View {
             }
         }
         .buttonStyle(.plain)
-        .help("Open \(result.label) beside the terminal")
-        .accessibilityLabel(Text("Open result: \(result.label)"))
+        .help("\(result.openVerb) \(result.label) beside the terminal")
+        .accessibilityLabel(Text("\(result.openVerb) \(result.label)"))
     }
 
     private func chip(showsLabel: Bool) -> some View {
-        HStack(spacing: Spacing.xs) {
-            Image(systemName: result.kind.symbol)
-            if showsLabel {
-                Text(result.label).textStyle(.mono).lineLimit(1).truncationMode(.middle)
-                    // Its own width up to the cap, not the cap itself.
-                    .frame(maxWidth: Metrics.resultChipLabelMaxWidth, alignment: .leading)
-                    .fixedSize()
-                Image(systemName: "arrow.up.right").imageScale(.small)
-            }
-        }
+        ResultLabel(result: result, showsName: showsLabel)
         .foregroundStyle(.secondary)
         .padding(.horizontal, Spacing.s)
         .frame(height: Metrics.resultChipHeight)
         .background(Capsule().fill(.primary.opacity(0.06)))
         .contentShape(Capsule())
     }
+}
+
+/// What a result is and its name: ▶ and the name for a video, which plays when you open it.
+struct ResultLabel: View {
+    let result: ResultTarget
+    var showsName = true
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            Image(systemName: result.kind.symbol)
+            if showsName {
+                Text(result.label).textStyle(.mono).lineLimit(1).truncationMode(.middle)
+                    // Its own width up to the cap, not the cap itself.
+                    .frame(maxWidth: Metrics.resultChipLabelMaxWidth, alignment: .leading)
+                    .fixedSize()
+            }
+        }
+    }
+}
+
+extension ResultTarget {
+    var openVerb: String { kind == .video ? String(localized: "Play") : String(localized: "Open") }
 }
 
 /// What you can do with an idea, wherever it's shown: tile menu, tab and tile right-click.
@@ -227,7 +257,7 @@ extension ResultKind {
     var symbol: String {
         switch self {
         case .web: "globe"
-        case .video: "play.rectangle"
+        case .video: "play.fill"
         case .model: "cube"
         case .preview: "doc.richtext"
         }

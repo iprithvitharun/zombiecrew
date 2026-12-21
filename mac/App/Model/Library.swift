@@ -44,7 +44,7 @@ enum Scope: Hashable {
 enum Layout: String, CaseIterable {
     /// Every session's terminal at once.
     case grid
-    /// One session: its terminal, and its result beside it.
+    /// One session: its terminal, with its result beside it when you open it (D45).
     case focus
     /// Results side by side, to pick one to keep.
     case compare
@@ -56,7 +56,10 @@ final class Library {
     private(set) var projects: [Project] = []
     var scope: Scope? {
         // Compare belongs to one project, so it doesn't follow you to a scope that can't show it.
-        didSet { if layout == .compare, !canCompare { layout = .grid } }
+        didSet {
+            if layout == .compare, !canCompare { layout = .grid }
+            if scope != oldValue { openResultID = nil }
+        }
     }
     private var selectedIdeaIDs: [Scope: UUID] = [:]
     private(set) var sessions: [UUID: IdeaSession] = [:]
@@ -64,12 +67,16 @@ final class Library {
     private(set) var hasDetectedAgents = false
     var layout = Layout.grid {
         didSet {
+            if layout != .focus { openResultID = nil }
+            if layout == .grid, oldValue != .grid, let idea = selectedIdea { gridReveal = idea.id.uuidString }
             if layout == .compare, oldValue != .compare {
                 Analytics.capture(.compareOpened(sessions: ideasInScope.count))
             }
         }
     }
     var draft: SessionDraft?
+    /// The grid's cell to scroll to, until the grid has (D46).
+    var gridReveal: String?
     var isShowingGoTo = false
     /// Sessions closed recently, newest first, to reopen with their conversation (D39).
     var closedIdeas: [ClosedIdea] = []
@@ -82,7 +89,9 @@ final class Library {
     @ObservationIgnored private var asksTrustPerSession = false
     /// Something of Harmonic's own has the keyboard, so terminals don't take it back.
     var isTyping: Bool { draft != nil || isShowingGoTo || folderOpener != nil }
-    var isShowingResult = true
+    /// The session whose result is open beside its terminal. Only opening it sets this, and it ends with
+    /// that look: the next session you expand is all terminal (D45).
+    private(set) var openResultID: UUID?
     var notice: Notice?
 
     let paths: AppPaths
@@ -164,14 +173,17 @@ final class Library {
     /// The layout on screen: Compare falls back to the grid when there's nothing to compare.
     var shownLayout: Layout { layout == .compare && !canCompare ? .grid : layout }
 
-    /// Selects an idea without changing the layout. Pinned and All Sessions stay where they are.
-    func select(_ idea: Idea) {
+    /// Selects an idea without changing the layout. Pinned and All Sessions stay where they are. The
+    /// grid scrolls to it, unless you clicked the tile itself, which shouldn't move under the pointer.
+    func select(_ idea: Idea, byClicking: Bool = false) {
         guard let project = project(containing: idea.id) else { return }
         switch scope {
         case .pinned, .all: break
         case .project, nil: scope = .project(project.id)
         }
         if let scope { selectedIdeaIDs[scope] = idea.id }
+        if openResultID != idea.id { openResultID = nil }
+        if !byClicking { gridReveal = idea.id.uuidString }
     }
 
     /// Pins an idea to the Pinned board, or takes it off.
@@ -179,12 +191,44 @@ final class Library {
         updateIdea(idea.id) { $0.pinnedAt = $0.pinnedAt == nil ? .now : nil }
     }
 
-    /// Opens one idea on its own, with its result beside its terminal.
-    func focus(_ idea: Idea, showingResult: Bool? = nil) {
+    /// Opens one idea on its own: its terminal fills the window.
+    func focus(_ idea: Idea) {
         select(idea)
         layout = .focus
-        if let showingResult { isShowingResult = showingResult }
     }
+
+    var isShowingResult: Bool {
+        shownLayout == .focus && openResultID != nil && openResultID == selectedIdea?.id && selectedResult != nil
+    }
+
+    var selectedResult: ResultTarget? { selectedIdea.flatMap { sessions[$0.id]?.result } }
+
+    /// Opens an idea's result beside its terminal, and plays it if it's a video (D45).
+    func openResult(of idea: Idea) {
+        guard let session = sessions[idea.id], let result = session.result else { return }
+        Task {
+            // A local page whose server has stopped would open blank. Say so instead.
+            if await session.dropDeadServer() {
+                notice = Notice(
+                    message: String(
+                        localized:
+                            "\(result.label) isn't running anymore. Ask \(idea.agent.displayName) to start it again."))
+                return
+            }
+            if result.url.isFileURL, !FileManager.default.fileExists(atPath: result.url.path) {
+                session.forgetResult()
+                notice = Notice(message: String(localized: "\(result.label) was moved or deleted."))
+                return
+            }
+            // It may have closed while the server was checked.
+            guard sessions[idea.id] === session, session.result != nil else { return }
+            focus(idea)
+            session.opened()
+            openResultID = idea.id
+        }
+    }
+
+    func closeResult() { openResultID = nil }
 
     func selectIdea(at index: Int) {
         let ideas = ideasInScope
@@ -313,6 +357,7 @@ final class Library {
         if draft == nil { draft = SessionDraft() }
         if withoutProject { draft?.pick = .none }
         draft?.focusRequest += 1
+        gridReveal = SessionGrid.draftID
     }
 
     /// Opens Quick Sessions with a prompt line, for starting with no project from onboarding.
@@ -945,6 +990,7 @@ final class Library {
         let session = IdeaSession(idea: idea)
         session.onSave = { [weak self] in self?.scheduleSave() }
         session.onStatusChange = { [weak self] in self?.statusChanged(session) }
+        session.onOpenResult = { [weak self] in self?.openResult(of: idea) }
         session.onClear = { [weak self] in self?.switchIfWaiting(idea.id) }
         session.onClaudeSubmit = { [weak self] in self?.followRename(idea.id) }
         sessions[idea.id] = session
@@ -980,7 +1026,7 @@ final class Library {
             for await files in FolderWatcher.changes(in: inbox) {
                 for file in files {
                     guard let event = HookEvent.take(file) else { continue }
-                    self?.sessions[event.ideaID]?.handle(event.kind)
+                    self?.sessions[event.ideaID]?.handle(event.kind, message: event.message)
                     if let path = event.transcriptPath { self?.watchTranscript(URL(filePath: path), of: event.ideaID) }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }

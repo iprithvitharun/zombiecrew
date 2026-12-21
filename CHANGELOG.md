@@ -2,8 +2,15 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
-## Unreleased
+## 0.2.4 · 22 Dec 2026
 
+- With more sessions than fit, you can scroll the page from anywhere. Scrolling moves the page unless the pointer is over the session you clicked into, which scrolls its own terminal. Hold **⌥** to scroll the page even there.
+- Jumping to a session with **⌘1–9** or **⌘K**, starting a new one, or coming back from an expanded one scrolls the page to it.
+- Play what your agent makes, wherever it's saved. When Claude or Codex ends a turn by naming a video, image, PDF, 3D model or page it made, a button with its name appears on the session, like **▶ reel.mp4**. Click it to play the video beside the terminal. Before, only files saved inside the session's own folder showed up.
+- ⌘-click a file's path in the terminal to open it beside the terminal too.
+- Expanding a session gives its terminal the whole window. The result opens only when you ask for it, and closes with its X or ⌥⌘I.
+- A local page whose server has stopped no longer leaves a blank result or keeps new files from showing.
+- A message at the bottom of the window no longer disappears at once when it takes the place of another.
 - An update that's waiting no longer goes stale. ZombieCrew keeps checking every 4 hours, and if a newer version comes out, it downloads that one in its place. Before, an app left open across several releases installed the first one it saw, so it took two restarts to reach the latest.
 
 ## 0.2.3 · 18 Dec 2026

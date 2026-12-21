@@ -17,7 +17,7 @@ struct SessionTerminal: View {
         // Clicking into a terminal selects its idea, so menus and shortcuts act on the one you're typing in.
         // The new-session line and the Go To palette keep the keyboard while they're open.
         TerminalHost(terminal: session.terminal, takesFocus: takesFocus && !library.isTyping) {
-            library.select(idea)
+            library.select(idea, byClicking: true)
         }
         .padding(Spacing.s)
         .background(Color(nsColor: session.terminal.backgroundColor))

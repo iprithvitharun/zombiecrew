@@ -5,8 +5,8 @@ import ResultKit
 import Workspace
 
 /// One idea's live state: its agent's terminal, its status and its result.
-/// Status comes from agent hooks (D16); the result from servers the agent starts, files it makes,
-/// or `crew show`.
+/// Status comes from agent hooks (D16); the result from servers the agent starts, files it makes or
+/// names when it finishes (D45), or `crew show`.
 @MainActor @Observable
 final class IdeaSession {
     let ideaID: UUID
@@ -17,6 +17,8 @@ final class IdeaSession {
     private(set) var result: ResultTarget?
     /// Goes up when the result's file changed, so viewers reload.
     private(set) var revision = 0
+    /// The revision the user asked to see, so a video they opened plays and one that arrives doesn't.
+    private(set) var openedRevision: Int?
     /// A locked result stops switching when the agent makes something new.
     var locksResult = false { didSet { onSave() } }
     private(set) var sessionID: String?
@@ -30,6 +32,8 @@ final class IdeaSession {
     @ObservationIgnored let terminal = AgentTerminal()
     @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored var onStatusChange: () -> Void = {}
+    /// The user ⌘-clicked something in the terminal that belongs beside it.
+    @ObservationIgnored var onOpenResult: () -> Void = {}
     /// The user pressed Return in Claude, which may have been a `/rename`.
     @ObservationIgnored var onClaudeSubmit: () -> Void = {}
     /// The user emptied the prompt line, so a Remote Control change waiting on it can go ahead.
@@ -38,8 +42,15 @@ final class IdeaSession {
     @ObservationIgnored private var afterStop: (() -> Void)?
     /// The status to keep across a restart, so a finished turn still shows as done.
     @ObservationIgnored private var statusAcrossRestart: IdeaStatus?
+    @ObservationIgnored private var folder: URL?
     @ObservationIgnored private var work: [Task<Void, Never>] = []
     @ObservationIgnored private var pendingFile: Task<Void, Never>?
+    /// Files that changed before this were there the last time the agent finished, or before it started.
+    @ObservationIgnored private var lastLook = Date.now
+    @ObservationIgnored private var resultShownAt = Date.distantPast
+    @ObservationIgnored private var shownOnPurposeAt = Date.distantPast
+    /// Servers already offered once. One that keeps running doesn't push out something made since.
+    @ObservationIgnored private var offeredPorts: Set<Int> = []
     @ObservationIgnored private var quietTimer: Task<Void, Never>?
     @ObservationIgnored private var hasOutput = false
     @ObservationIgnored private var hasHeardFromAgent = false
@@ -123,9 +134,9 @@ final class IdeaSession {
         }
         terminal.onExit = { [weak self] code in self?.exited(code) }
         terminal.onFailure = { [weak self] message in self?.exited(nil, failure: message) }
-        terminal.onOpenLink = { [weak self] url in
-            guard let self, let target = ResultTarget(url.absoluteString), target.isLocalServer else { return false }
-            show(target, explicit: true)
+        terminal.onOpenLink = { [weak self] link in
+            guard let self, let target = ResultTarget.linked(link, folder: folder) else { return false }
+            open(target)
             return true
         }
         terminal.onOutput = { [weak self] in
@@ -134,6 +145,9 @@ final class IdeaSession {
         }
         hasOutput = false
         hasHeardFromAgent = false
+        self.folder = folder
+        lastLook = .now
+        offeredPorts = []
         terminal.start(plan)
         isRunning = true
         hasRun = true
@@ -141,10 +155,13 @@ final class IdeaSession {
         set(plan.startsTask ? .working : statusAcrossRestart ?? .idle)
         statusAcrossRestart = nil
         watch(folder, files: watchesFolder)
+        // A server saved from last time ended with its agent.
+        Task { await dropDeadServer() }
         checkStartup(expectsHook: plan.startsTask && agent == .claude, agent: agent)
     }
 
-    func handle(_ event: HookEvent.Kind) {
+    /// `message` is what the agent said to end its turn.
+    func handle(_ event: HookEvent.Kind, message: String? = nil) {
         switch event {
         case .session, .started: break
         default: hasHeardFromAgent = true
@@ -157,27 +174,84 @@ final class IdeaSession {
             isAtPromptReminder = atPrompt
         case .done:
             set(.done)
-            Task { await findServer() }
+            let since = lastLook
+            lastLook = .now
+            Task {
+                await dropDeadServer()
+                await findServer()
+                if let message { await lookForResult(in: message, since: since) }
+            }
         case .session(let id):
             guard id != sessionID else { return }
             sessionID = id
             onSave()
         case .show(let text):
-            if let target = ResultTarget(text) { show(target, explicit: true) }
+            if let target = ResultTarget(text) { show(target, explicit: true, onPurpose: true) }
         }
     }
 
     /// Offers a new result. A locked result never changes; a running site only gives way to
     /// something the agent showed on purpose.
-    func show(_ target: ResultTarget, explicit: Bool) {
+    func show(_ target: ResultTarget, explicit: Bool, onPurpose: Bool = false) {
+        if onPurpose { shownOnPurposeAt = .now }
         if target == result {
-            if target.url.isFileURL { revision += 1 }
+            if target.url.isFileURL {
+                revision += 1
+                resultShownAt = .now
+            }
             return
         }
         guard !locksResult, explicit || result?.isLocalServer != true else { return }
+        replaceResult(with: target)
+    }
+
+    /// Something the user picked themselves, so it shows even over a locked result.
+    private func open(_ target: ResultTarget) {
+        if target != result { replaceResult(with: target) }
+        onOpenResult()
+    }
+
+    /// The user opened the result: a video plays.
+    func opened() { openedRevision = revision }
+
+    /// The result's file is gone.
+    func forgetResult() { replaceResult(with: nil) }
+
+    private func replaceResult(with target: ResultTarget?) {
         result = target
         revision += 1
+        resultShownAt = .now
         onSave()
+    }
+
+    /// The agent finished: show the file it says it made, wherever it saved it (D45). Something it put
+    /// up with `crew show` in the same turn stays. A running site gives way to a video or a model, or to
+    /// another file saved outside the session's folder, but not to an image or page of its own.
+    private func lookForResult(in message: String, since: Date) async {
+        guard let folder else { return }
+        let found = await Task.detached { ResultTarget.announced(in: message, folder: folder, since: since) }.value
+        guard let found, shownOnPurposeAt < since else { return }
+        // Already showing it as it is now, from watching the folder: don't start a video over.
+        if found == result, let changed = found.changedAt, changed <= resultShownAt { return }
+        pendingFile?.cancel()
+        let isOwnFile = found.url.resolvingSymlinksInPath().path
+            .hasPrefix(folder.resolvingSymlinksInPath().path + "/")
+        let isFinishedWork = found.kind == .video || found.kind == .model || (found.kind == .preview && !isOwnFile)
+        show(found, explicit: isFinishedWork)
+    }
+
+    /// Clears a local page whose server has gone, so it can't stand in the way of something new. A
+    /// server that's restarting gets a few seconds to come back. Returns true if it cleared it.
+    @discardableResult
+    func dropDeadServer(afterWaiting wait: Duration = .zero) async -> Bool {
+        guard !locksResult, let shown = result, shown.isLocalServer, await !shown.isReachable() else { return false }
+        if wait > .zero {
+            try? await Task.sleep(for: wait)
+            guard await !shown.isReachable() else { return false }
+        }
+        guard result == shown, !locksResult else { return false }
+        replaceResult(with: nil)
+        return true
     }
 
     func reload() { revision += 1 }
@@ -207,10 +281,13 @@ final class IdeaSession {
         // Servers usually start while the agent works, so look only then.
         work.append(
             Task { [weak self] in
+                var looks = 0
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(2))
                     guard let self else { return }
                     if status == .working { await findServer() }
+                    looks += 1
+                    if looks.isMultiple(of: 10) { await dropDeadServer(afterWaiting: .seconds(4)) }
                 }
             })
     }
@@ -253,8 +330,10 @@ final class IdeaSession {
 
     private func findServer() async {
         guard result?.isLocalServer != true, let pid = terminal.processID,
-            let port = await ListeningPorts.under(pid).first
+            case let ports = await ListeningPorts.under(pid),
+            let port = result == nil ? ports.first : ports.first(where: { !offeredPorts.contains($0) })
         else { return }
+        offeredPorts.formUnion(ports)
         show(ResultTarget(localPort: port), explicit: false)
     }
 
@@ -263,8 +342,10 @@ final class IdeaSession {
         pendingFile?.cancel()
         pendingFile = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled, let self else { return }
+            await dropDeadServer()
             guard !Task.isCancelled else { return }
-            self?.show(target, explicit: false)
+            show(target, explicit: false)
         }
     }
 

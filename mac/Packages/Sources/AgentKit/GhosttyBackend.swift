@@ -118,16 +118,15 @@ final class SurfaceView: AppTerminalView {
     }
 }
 
-/// Cmd-clicked links: the app's handler first (localhost goes to the result pane), then the browser
+/// Cmd-clicked links: the app's handler first (local pages and files open beside the terminal), then the browser
 /// for web links. Ghostty's own opener refuses links found in the terminal.
 @MainActor
 private final class LinkHandler: TerminalSurfaceOpenURLHandlingDelegate {
     weak var owner: AgentTerminal?
 
     func terminalShouldHandleOpenURL(_ link: String, kind: TerminalOpenURLKind) -> Bool {
-        guard let url = URL(string: link) else { return false }
-        if owner?.openLink(url) == true { return true }
-        guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else {
+        if owner?.openLink(link) == true { return true }
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else {
             return false
         }
         NSWorkspace.shared.open(url)

@@ -77,7 +77,7 @@ public final class TerminalSurface: LocalProcessTerminalView {
     }
 
     public override func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
-        if let url = URL(string: request.link), owner?.openLink(url) == true { return }
+        if owner?.openLink(request.link) == true { return }
         super.requestOpenLink(source: source, request: request)
     }
 

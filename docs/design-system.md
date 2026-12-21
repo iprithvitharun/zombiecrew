@@ -187,9 +187,10 @@ Every component is built on a native piece. Each one has a `#Preview` showing ev
 - One surface (D36): the header sits on the terminal's background, in the terminal's light or dark, with no divider. No footer.
 - Header: status dot · title (keeps its room first) · agent (and project, in Pinned and All Sessions; "Making a copy…" while the copy is made) · result chip · Remote Control on Claude sessions (on: `iphone.radiowaves.left.and.right` in the accent on an accent-quaternary capsule; off: `iphone.slash`, secondary; on its way: the new symbol, secondary, pulsing. D30, D34) · Pin (`pin`, accent `pin.fill` when pinned) · Focus (`arrow.up.left.and.arrow.down.right`) · ⋯ menu (Pin, Keep, Show in Finder, Close). Double-click the header to focus.
 - The buttons show on hover and on the selected tile, fading in with `select`; Remote Control that's on and a pin show always. Right-click has the same actions.
-- Result chip (`ResultLink`, D36): kind symbol · source (mono, up to 180 pt, middle-truncated) · ↗ on a 6% primary capsule, 22 high; only the symbol when the header is narrow; nothing until there's a result. Click to open the result beside the terminal.
+- Result chip (`ResultLink`, D36, D45): kind symbol (▶ for a video) · source (mono, up to 180 pt, middle-truncated) on a 6% primary capsule, 22 high; only the symbol when the header is narrow; nothing until there's a result. Click to open the result beside the terminal.
 - Body: the live terminal (`SessionTerminal`).
 - States (`TileEdge`, D35): default (1 pt separator hairline), selected (2 pt accent line), working (a soft light travels clockwise round the edge; Reduce Motion: a still working-grey hairline), needs you (2 pt orange line with a 6 pt glow that blooms once, then holds). Orange wins over selected; the working light runs over the blue. The header's dot holds still in a tile.
+- Scrolling moves the page, except over the selected tile's terminal; ⌥ always moves the page (`GridScroll`, D46).
 - Clicking into a terminal selects its tile, so ⌘↩, ⌘R and the Idea menu act on the one you're typing in.
 
 **`SessionTerminal`** · native base: SwiftTerm view on the text background
@@ -198,10 +199,10 @@ Every component is built on a native piece. Each one has a `#Preview` showing ev
 - There's no Harmonic input box; the agent's own prompt is in the terminal.
 
 **`FocusView`** · native base: `HSplitView`
-- The terminal on the left gets the larger share; the result pane on the right (`ResultView` + `ResultBar`, or `WaitingView`) can be dragged wider or hidden with the toolbar's Result toggle (⌥⌘I).
+- The terminal fills the window. The result pane (`ResultView` + `ResultBar`) opens on the right when asked for, can be dragged wider, and closes with the bar's X or ⌥⌘I (D45). While it's closed, a result shows as a button in the toolbar (`ResultLabel`).
 
 **Layout picker** · native base: segmented `Picker` in the toolbar
-- Grid (`square.grid.2x2`) · Focus (`rectangle.split.2x1`, ⌘↩) · Compare (`rectangle.split.3x1`, ⇧⌘C, only for a project with two or more ideas).
+- Grid (`square.grid.2x2`) · Focus (`rectangle`, ⌘↩) · Compare (`rectangle.split.3x1`, ⇧⌘C, only for a project with two or more ideas).
 
 **Sidebar** · native base: `List` with selection
 - Pinned (`pin`, count) · All Sessions (`square.grid.2x2`, count) · Quick Sessions (`terminal` glyph, idea dots; once one exists) · then the Projects section (D26).
@@ -219,9 +220,6 @@ Every component is built on a native piece. Each one has a `#Preview` showing ev
 - Picks a viewer by result kind (D22).
 - 3D models sit on a turntable: three-quarter view, soft studio light, drag to orbit. Print files (STL, OBJ, PLY) are turned Z-up and given one matte light-grey material.
 - Never shows a spinner.
-
-**`WaitingView`** · shown in place of a result until there is one
-- Backdrop · project glyph · "<Agent> is working on it" · the task in quotes · "What it makes shows up here."
 
 **`ResultBar`** · native base: a glass capsule in the result's bottom safe-area inset
 - Status dot · status word · source (mono, middle-truncated) · ask the agent (D38) · Lock (`lock.open` / `lock.fill`: keep showing this result) · Reload · Show in Finder or Open in Safari.

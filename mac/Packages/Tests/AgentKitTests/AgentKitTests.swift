@@ -60,6 +60,23 @@ struct HookTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: paths.inbox.path).isEmpty)
     }
 
+    @Test("The end of a turn carries what the agent said, from Claude and from Codex")
+    func closingMessage() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let idea = UUID()
+        for (event, payload, expected) in [
+            ("stop", #"{"last_assistant_message":"Saved to `/tmp/a b.mp4`"}"#, "Saved to `/tmp/a b.mp4`"),
+            ("stop", #"{"stop_hook_active":false}"#, nil),
+            ("stop", #"{"last_assistant_message":""}"#, nil),
+            ("codex", #"{"type":"agent-turn-complete","last-assistant-message":"Made a.png"}"#, "Made a.png"),
+        ] as [(String, String, String?)] {
+            let file = folder.appending(path: "\(idea.uuidString).\(event).1.json")
+            try Data(payload.utf8).write(to: file)
+            #expect(HookEvent.take(file) == HookEvent(ideaID: idea, kind: .done, message: expected))
+        }
+    }
+
     @Test("Codex's turn-complete notification means done; other files are ignored")
     func codex() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

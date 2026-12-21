@@ -11,12 +11,15 @@ public struct ResultView: View {
     private let target: ResultTarget
     private let revision: Int
     private let video: VideoLink?
+    private let autoplays: Bool
 
     /// `video` learns the player when the result is a video, so frames can be saved from it.
-    public init(_ target: ResultTarget, revision: Int = 0, video: VideoLink? = nil) {
+    /// `autoplays` starts a video as it appears, for one you asked to play.
+    public init(_ target: ResultTarget, revision: Int = 0, video: VideoLink? = nil, autoplays: Bool = false) {
         self.target = target
         self.revision = revision
         self.video = video
+        self.autoplays = autoplays
     }
 
     public var body: some View {
@@ -25,7 +28,7 @@ public struct ResultView: View {
             WebView(url: target.url)
                 .id(revision)
         case .video:
-            VideoResult(url: target.url, link: video)
+            VideoResult(url: target.url, link: video, autoplays: autoplays)
                 .id(ReloadKey(url: target.url, revision: revision))
         case .model:
             ModelResult(url: target.url)
@@ -46,12 +49,14 @@ public struct ResultView: View {
 private struct VideoResult: NSViewRepresentable {
     let url: URL
     let link: VideoLink?
+    let autoplays: Bool
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .floating
         view.player = AVPlayer(url: url)
         link?.player = view.player
+        if autoplays { view.player?.play() }
         return view
     }
 

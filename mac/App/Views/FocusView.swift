@@ -5,11 +5,10 @@ import ResultKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// One session on its own (D24): its terminal gets the room, and its result sits beside it
-/// in a pane you can resize or hide.
+/// One session on its own (D24): its terminal fills the window. Its result sits beside it only
+/// once you open it, in a pane you can resize and close (D45).
 struct FocusView: View {
     @Environment(Library.self) private var library
-    let project: Project
     let idea: Idea
     let session: IdeaSession
 
@@ -19,31 +18,29 @@ struct FocusView: View {
                 .frame(
                     minWidth: Metrics.focusTerminalWidth.min, idealWidth: Metrics.focusTerminalWidth.ideal,
                     maxWidth: .infinity)
-            if library.isShowingResult {
-                ResultPane(project: project, idea: idea, session: session)
+            if library.isShowingResult, let result = session.result {
+                ResultPane(idea: idea, session: session, result: result)
                     .frame(
                         minWidth: Metrics.focusResultWidth.min, idealWidth: Metrics.focusResultWidth.ideal,
                         maxWidth: .infinity)
             }
         }
+        // A page whose server stopped closes; whatever comes next waits to be opened.
+        .onChange(of: session.result == nil) { _, isGone in if isGone { library.closeResult() } }
     }
 }
 
-/// The idea's result with one status line below it, or what the agent is doing until there is one.
+/// The idea's result with one line below it: what it is, and what you can do with it.
 private struct ResultPane: View {
-    let project: Project
     let idea: Idea
     let session: IdeaSession
+    let result: ResultTarget
     @State private var video = VideoLink()
 
     var body: some View {
-        Group {
-            if let result = session.result {
-                ResultView(result, revision: session.revision, video: video)
-            } else {
-                WaitingView(project: project, idea: idea, session: session)
-            }
-        }
+        ResultView(
+            result, revision: session.revision, video: video, autoplays: session.openedRevision == session.revision
+        )
         // A band, not an overlay, so the bar never covers the page or the video's own controls.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ResultBar(idea: idea, session: session, video: video)
@@ -88,6 +85,8 @@ private struct ResultBar: View {
                 }
                 .help(result.url.isFileURL ? "Show in Finder" : "Open in Browser")
             }
+            Button("Close", systemImage: "xmark") { library.closeResult() }
+                .help("Close (⌥⌘I)")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -96,46 +95,6 @@ private struct ResultBar: View {
         .frame(height: 36)
         .glassEffect(.regular, in: .capsule)
         .animation(Motion.select, value: session.status)
-    }
-}
-
-/// Before there's a result: what the agent is doing, in plain words, over the project's backdrop.
-private struct WaitingView: View {
-    let project: Project
-    let idea: Idea
-    let session: IdeaSession
-
-    var body: some View {
-        ZStack {
-            Backdrop(tint: project.tint.color)
-            VStack(spacing: Spacing.m) {
-                ProjectGlyph(project.glyph, hue: project.tint, size: 32)
-                    .padding(.bottom, Spacing.s)
-                Text(headline).textStyle(.title).multilineTextAlignment(.center)
-                Text("“\(idea.task)”").textStyle(.body).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).lineLimit(4)
-                Text("What it makes shows up here.")
-                    .textStyle(.detail)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, Spacing.s)
-            }
-            .frame(maxWidth: 420)
-            .padding(Spacing.xl)
-        }
-    }
-
-    private var headline: String {
-        let agent = idea.agent.displayName
-        if session.isPreparing { return String(localized: "Setting up “\(idea.title)”") }
-        switch session.status {
-        case .working: return String(localized: "\(agent) is working on it")
-        case .needsYou: return String(localized: "\(agent) needs you")
-        case .done: return String(localized: "\(agent) is done")
-        case .failed: return String(localized: "Something went wrong")
-        case .idle:
-            return session.isRunning
-                ? String(localized: "Ready when you are") : String(localized: "\(agent) isn't running")
-        }
     }
 }
 

@@ -28,15 +28,20 @@ public struct HookEvent: Equatable, Sendable {
     public let sessionID: String?
     /// Claude's transcript for the session, which every Claude hook names. Read for `/rename`.
     public let transcriptPath: String?
+    /// What the agent said to end its turn, when the event carries it. Read only for the files it says
+    /// it made (D45). It's the hook's own field, never terminal text (D16).
+    public let message: String?
 
     public init(
-        ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil
+        ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
+        message: String? = nil
     ) {
         self.ideaID = ideaID
         self.kind = kind
         self.prompt = prompt
         self.sessionID = sessionID
         self.transcriptPath = transcriptPath
+        self.message = message
     }
 
     /// Reads one event file from the inbox (`<idea>.<event>.<unique>.json`) and deletes it.
@@ -85,11 +90,18 @@ public struct HookEvent: Equatable, Sendable {
             default: nil
             }
         let transcript = payload["transcript_path"] as? String
+        let message: String? =
+            switch fields[1] {
+            case "stop": payload["last_assistant_message"] as? String
+            case "codex" where kind == .done: payload["last-assistant-message"] as? String
+            default: nil
+            }
         return kind.map {
             HookEvent(
                 ideaID: ideaID, kind: $0, prompt: prompt?.isEmpty == false ? prompt : nil,
                 sessionID: sessionID?.isEmpty == false ? sessionID : nil,
-                transcriptPath: transcript?.isEmpty == false ? transcript : nil)
+                transcriptPath: transcript?.isEmpty == false ? transcript : nil,
+                message: message?.isEmpty == false ? message : nil)
         }
     }
 
