@@ -255,6 +255,7 @@ struct HookTests {
         try handle.write(contentsOf: Data((#"{"type":"ai-title","aiTitle":"Meal planner footer"}"# + "\n").utf8))
         try handle.close()
         #expect(ClaudeTranscript.changes(in: file).name == SessionName("footer", isUsers: true))
+        #expect(ClaudeTranscript.changes(in: file).compactions == 0)
     }
 
     @Test("Remote Control turning on and off is read from Claude's transcript, after a given point")
@@ -283,7 +284,8 @@ struct HookTests {
         try handle.write(contentsOf: Data((#"{"type":"custom-title","customTitle":"phone"}"# + "\n" + off + "\n").utf8))
         let both = ClaudeTranscript.changes(in: file, from: second.end)
         #expect(both.name?.text == "phone" && both.remoteControl == false)
-        #expect(ClaudeTranscript.changes(in: file, from: both.end) == (nil, nil, both.end))
+        let none = ClaudeTranscript.changes(in: file, from: both.end)
+        #expect(none.name == nil && none.remoteControl == nil && none.compactions == 0 && none.end == both.end)
         try handle.close()
         #expect(ClaudeTranscript.remoteControl(in: file.appending(path: "missing")).isOn == nil)
     }

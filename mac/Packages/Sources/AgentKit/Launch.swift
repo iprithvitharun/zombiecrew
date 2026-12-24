@@ -31,6 +31,8 @@ public struct LaunchOptions: Sendable {
     public var appName: String
     /// How many helpers sessions may have at once; 0 when they may have none (D57).
     public var helpers: Int
+    /// Claude only: what the conversation is called from the start, as with `/rename` (D58).
+    public var name: String?
 
     public init(
         remoteControl: Bool = true, skipPermissions: Bool = false, appName: String = AppPaths.appName, helpers: Int = 0
@@ -88,6 +90,7 @@ public enum AgentLauncher {
             parts += ["--settings", paths.claudeSettings.path.shellQuoted]
             parts += ["--append-system-prompt", controlPrompt(for: idea, options: options).shellQuoted]
             if options.skipPermissions { parts.append("--dangerously-skip-permissions") }
+            if let name = options.name { parts += ["--name", name.shellQuoted] }
             if let session = idea.sessionID, resume, !startsTask(idea, resume: resume) {
                 parts += ["--resume", session.shellQuoted]
             } else if startsTask(idea, resume: resume) {

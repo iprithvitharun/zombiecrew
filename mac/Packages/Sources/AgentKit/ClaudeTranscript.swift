@@ -22,12 +22,27 @@ public enum ClaudeTranscript {
         read(file, from: offset, find: lastName)
     }
 
-    /// `name` and `remoteControl` in one read.
-    public static func changes(in file: URL, from offset: Int = 0) -> (name: SessionName?, remoteControl: Bool?, end: Int) {
+    /// `name`, `remoteControl`, and how often the conversation was compacted, in one read.
+    public static func changes(in file: URL, from offset: Int = 0)
+        -> (name: SessionName?, remoteControl: Bool?, compactions: Int, end: Int)
+    {
         let (found, end) = read(file, from: offset) { data, range in
-            (lastName(in: data, within: range), lastRemoteControl(in: data, within: range))
+            (lastName(in: data, within: range), lastRemoteControl(in: data, within: range), compactions(in: data, within: range))
         }
-        return (found?.0, found?.1, end)
+        return (found?.0, found?.1, found?.2 ?? 0, end)
+    }
+
+    /// Claude writes one of these each time it shortens a conversation to a summary. In a message the quotes
+    /// would be escaped, so it can't match there.
+    private static func compactions(in data: Data, within range: Range<Int>) -> Int {
+        let marker = Data(#""compact_boundary""#.utf8)
+        var count = 0
+        var start = range.lowerBound
+        while let hit = data.range(of: marker, in: start..<range.upperBound) {
+            count += 1
+            start = data[hit.upperBound..<range.upperBound].firstIndex(of: newline) ?? range.upperBound
+        }
+        return count
     }
 
     /// Whether Remote Control was last turned on (true) or off (false) after `offset`, or nil if it

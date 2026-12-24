@@ -112,7 +112,7 @@ public actor ClaudeConversationIndex {
                 let folder = record["project"] as? String, folder.hasPrefix("/"),
                 let stamp = record["timestamp"] as? Double
             else { continue }
-            let prompt = (record["display"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let prompt = shown(record).trimmingCharacters(in: .whitespacesAndNewlines)
             let used = Date(timeIntervalSince1970: stamp / 1000)
             if var entry = entries[id] {
                 entry.lastUsed = max(entry.lastUsed, used)
@@ -129,6 +129,28 @@ public actor ClaudeConversationIndex {
             }
         }
         return Array(entries.values)
+    }
+
+    /// A prompt as you'd know it again. Claude writes "[Pasted text #1]" for a long paste, which is how
+    /// dictation often arrives, and keeps the text beside it: whole, or in a file named by its hash.
+    private func shown(_ record: [String: Any]) -> String {
+        guard var text = record["display"] as? String else { return "" }
+        guard text.contains("[Pasted text #"), let pastes = record["pastedContents"] as? [String: [String: Any]] else {
+            return text
+        }
+        for (number, paste) in pastes {
+            guard let label = text.range(of: #"\[Pasted text #\#(number)( \+\d+ lines)?\]"#, options: .regularExpression) else { continue }
+            var words = paste["content"] as? String
+            if words == nil, let hash = paste["contentHash"] as? String, hash.allSatisfy(\.isHexDigit),
+                let file = try? FileHandle(forReadingFrom: claudeHome.appending(path: "paste-cache/\(hash).txt"))
+            {
+                // The start is plenty: it's shown on a line or two.
+                words = (try? file.read(upToCount: 2000)).map { String(decoding: $0, as: UTF8.self) }
+                try? file.close()
+            }
+            if let words, !words.isEmpty { text.replaceSubrange(label, with: words.prefix(2000)) }
+        }
+        return text
     }
 
     /// Conversations a Claude process has open right now, with the name it shows. A file whose process

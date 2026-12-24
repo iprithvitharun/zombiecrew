@@ -32,6 +32,8 @@ final class IdeaSession {
     @ObservationIgnored private var conversations: Set<String> = []
     /// What the agent left running at the end of its turn, which a restart would stop.
     @ObservationIgnored var leftRunning = 0
+    /// How often Claude has shortened this conversation to a summary. Each time it forgets more (D58).
+    var compactions = 0
     /// The folders its agent has worked in since the app opened, while it has no project (D55).
     @ObservationIgnored var tally = WorkTally()
     /// Claude was asked to move to its project's folder in this run. Once is enough.
@@ -84,9 +86,11 @@ final class IdeaSession {
 
     /// Between turns with nothing typed: the app can type a command, or restart the agent, without
     /// losing anything the user wrote.
-    var isBetweenTurns: Bool {
-        isRunning && afterStop == nil && !isFallingAsleep && !terminal.hasUnsentInput
-            && (status == .done || status == .idle || turn.question != nil)
+    var isBetweenTurns: Bool { hasFinished && !terminal.hasUnsentInput }
+
+    /// Its turn is over. You may be typing the next thing.
+    var hasFinished: Bool {
+        isRunning && afterStop == nil && !isFallingAsleep && (status == .done || status == .idle || turn.question != nil)
     }
 
     /// A restart would stop something it still has to do: a dev server, a scheduled wake-up, or a task it
@@ -136,8 +140,17 @@ final class IdeaSession {
         terminal.type("\u{1B}[200~/cd \(folder)\u{1B}[201~\r")
     }
 
+    /// Starts another conversation in the same place, or goes back to an earlier one (D58).
+    func restart(in conversation: String?, then: @escaping () -> Void) {
+        sessionID = conversation
+        compactions = 0
+        restart(then: then)
+        turnAcrossRestart = nil
+    }
+
     /// Stops the agent; once it has exited, `then` starts it again, keeping the status it had.
     func restart(then: @escaping () -> Void) {
+        guard isRunning else { return then() }
         afterStop = then
         turnAcrossRestart = turn
         terminal.stop()

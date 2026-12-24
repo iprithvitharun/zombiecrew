@@ -131,10 +131,10 @@ private struct TileHeader: View {
             Text(idea.title).textStyle(.bodyStrong).lineLimit(1).layoutPriority(1)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.s) {
-                    SessionNote(session: session)
+                    SessionNote(session: session, handingOver: library.handovers[idea.id] != nil)
                     if let context { Text(context).textStyle(.detail).lineLimit(1).opacity(0.7) }
                 }
-                SessionNote(session: session)
+                SessionNote(session: session, handingOver: library.handovers[idea.id] != nil)
             }
             Spacer(minLength: Spacing.s)
             ServersButton(ideaID: idea.id)
@@ -147,6 +147,16 @@ private struct TileHeader: View {
                     .help("Unpin")
             }
             if showsActions {
+                if library.suggestsFreshStart(idea) {
+                    Button("Fresh Start") { library.startFresh(idea) }
+                        .labelStyle(.titleOnly)
+                        .font(TextStyle.detail.font)
+                        .fixedSize()
+                        .help(
+                            "Claude has shortened this conversation \(session.compactions) times, and forgets details each time. This saves a handover note and carries on in a new conversation."
+                        )
+                        .transition(.opacity)
+                }
                 Menu {
                     SessionActions(idea: idea)
                 } label: {
@@ -199,9 +209,10 @@ private struct TileHeader: View {
 /// What a session is doing, in words, beside its name: orange when it needs you, red when it failed.
 private struct SessionNote: View {
     let session: IdeaSession
+    let handingOver: Bool
 
     var body: some View {
-        if let words = session.note {
+        if let words = handingOver && session.status == .working ? String(localized: "Writing a handover note") : session.note {
             Text(words)
                 .font(TextStyle.detail.font)
                 .foregroundStyle(color)
@@ -244,6 +255,9 @@ struct SessionActions: View {
         }
         if let session = library.sessions[idea.id], session.turn.question != nil {
             Button("No Answer Needed") { session.dismissQuestion() }
+        }
+        if library.canStartFresh(idea) {
+            Button("Fresh Start") { library.startFresh(idea) }
         }
         if let session = library.sessions[idea.id], session.canSleep {
             Button("Put to Sleep") { library.putToSleep(idea.id) }

@@ -139,6 +139,8 @@ private struct HarmonicCommands: Commands {
             .disabled(library.selectedIdea?.agent != .claude)
             Button("Keep This One") { if let idea = library.selectedIdea { library.keep(idea) } }
                 .disabled(!canKeep)
+            Button("Fresh Start") { if let idea = library.selectedIdea { library.startFresh(idea) } }
+                .disabled(library.selectedIdea.map(library.canStartFresh) != true)
             Button("Put Idle Sessions to Sleep") { library.putIdleToSleep() }
                 .disabled(!library.canPutToSleep)
             Button("No Answer Needed") { selectedSession?.dismissQuestion() }

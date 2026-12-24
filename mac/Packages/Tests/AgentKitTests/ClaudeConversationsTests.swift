@@ -53,6 +53,26 @@ struct ClaudeConversationsTests {
         #expect(found.allSatisfy { $0.folder == folder.path && !$0.isRunningElsewhere })
     }
 
+    @Test("A long paste, such as dictation, is shown as what it says, not as Claude's placeholder")
+    func pastes() async throws {
+        let (home, folder) = try claudeHome()
+        let cache = home.appending(path: "paste-cache")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try "Kept in\na file".write(to: cache.appending(path: "ab12.txt"), atomically: true, encoding: .utf8)
+        let records: [[String: Any]] = [
+            ["sessionId": "whole", "display": "[Pasted text #1] thanks", "pastedContents": ["1": ["content": "Make the lamp glow"]]],
+            ["sessionId": "filed", "display": "See [Pasted text #2 +9 lines]", "pastedContents": ["2": ["contentHash": "ab12"]]],
+            ["sessionId": "lost", "display": "[Pasted text #1]", "pastedContents": ["1": ["contentHash": "../../x"]]],
+        ]
+        let lines = try records.map { record in
+            let all = record.merging(["project": folder.path, "timestamp": 1.0]) { first, _ in first }
+            return String(decoding: try JSONSerialization.data(withJSONObject: all), as: UTF8.self)
+        }
+        try lines.joined(separator: "\n").write(to: home.appending(path: "history.jsonl"), atomically: true, encoding: .utf8)
+        let prompts = await ClaudeConversationIndex(claudeHome: home).lastPrompts()
+        #expect(prompts == ["whole": "Make the lamp glow thanks", "filed": "See Kept in a file", "lost": "[Pasted text #1]"])
+    }
+
     @Test("Sessions get the names Claude has for them, wherever they ran")
     func names() async throws {
         let (home, _) = try claudeHome()

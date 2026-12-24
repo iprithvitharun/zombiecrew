@@ -119,6 +119,8 @@ final class Library {
     var stoppingServers: Set<pid_t> = []
     /// Helpers whose answer a session still waits for, or that are about to close (D57).
     @ObservationIgnored var helpers: [UUID: HelperRun] = [:]
+    /// Sessions writing a note for the conversation that takes over (D58).
+    var handovers: [UUID: HandoverRun] = [:]
     /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
     /// turns with nothing typed.
     private(set) var remoteControlWaiting: Set<UUID> = []
@@ -126,7 +128,7 @@ final class Library {
     @ObservationIgnored private(set) var switchingRemoteControl: [UUID: Task<Bool, Never>] = [:]
     /// Each Claude session's transcript, as its hooks name it, and how far it has been read for
     /// the name in it. Runtime only.
-    @ObservationIgnored private var transcripts: [UUID: (file: URL, end: Int)] = [:]
+    @ObservationIgnored var transcripts: [UUID: (file: URL, end: Int)] = [:]
     /// Which session was last restarted to free the computer for another, by who asked (D54).
     @ObservationIgnored var freedComputer: [UUID: (holder: UUID, at: Date)] = [:]
     /// The sessions whose agent has given them a name since the app opened.
@@ -1017,7 +1019,7 @@ final class Library {
             helpers: defaults.integer(forKey: SettingsKey.helpers))
     }
 
-    func launch(_ ideaID: UUID, resume: Bool) {
+    func launch(_ ideaID: UUID, resume: Bool, name: String? = nil) {
         guard let project = project(containing: ideaID), var idea = project.ideas.first(where: { $0.id == ideaID }),
             let session = sessions[ideaID]
         else { return }
@@ -1029,6 +1031,7 @@ final class Library {
         remoteControlWaiting.remove(ideaID)
         var options = launchOptions
         options.remoteControl = usesRemoteControl(idea)
+        options.name = name
         // The setting is for new sessions: once one starts, it keeps its own choice.
         if idea.agent == .claude, idea.remoteControl == nil {
             updateIdea(ideaID) { $0.remoteControl = options.remoteControl }
@@ -1176,6 +1179,7 @@ final class Library {
                     self?.sessions[event.ideaID]?.handle(event.kind)
                     if let count = event.leftRunning { self?.sessions[event.ideaID]?.leftRunning = count }
                     self?.noticeHelper(event)
+                    self?.noticeHandover(event)
                     if let work = event.work { self?.noticeWork(work, in: event.ideaID) }
                     if let path = event.transcriptPath {
                         self?.watchTranscript(URL(filePath: path), of: event.ideaID, in: event.folder)
@@ -1259,7 +1263,9 @@ final class Library {
                 guard let (file, end) = transcripts[ideaID] else { return }
                 let found = await Task.detached { ClaudeTranscript.changes(in: file, from: end) }.value
                 // The file may have changed: a /clear starts a new transcript.
-                guard transcripts[ideaID]?.file == file else { return }
+                guard let now = transcripts[ideaID], now.file == file else { return }
+                // Another look may have counted these lines already.
+                if now.end == end { sessions[ideaID]?.compactions = found.compactions + (end > 0 ? sessions[ideaID]?.compactions ?? 0 : 0) }
                 transcripts[ideaID] = (file, found.end)
                 // The first look reads the whole transcript, where Remote Control is history.
                 if end > 0, let isOn = found.remoteControl { followRemoteControl(isOn, in: ideaID) }
