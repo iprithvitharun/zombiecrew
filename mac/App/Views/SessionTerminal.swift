@@ -24,13 +24,16 @@ struct SessionTerminal: View {
         .overlay(alignment: .bottom) {
             if hasStopped { restartBar }
         }
+        .overlay {
+            if session.isAsleep { AsleepCover(idea: idea, session: session) }
+        }
         // Showing an idea starts its agent, resuming its last conversation. Once an agent has ended,
         // only Start Again brings it back.
-        .task(id: idea.id) { if !session.hasRun { library.activate(idea) } }
+        .task(id: idea.id) { library.show(idea) }
     }
 
     /// The agent ran and ended (it closed, crashed, or asked to be restarted after an update).
-    private var hasStopped: Bool { session.canStart && (session.status == .failed || session.detail != nil) }
+    private var hasStopped: Bool { session.canStart && !session.isAsleep && (session.status == .failed || session.detail != nil) }
 
     private var restartBar: some View {
         HStack(spacing: Spacing.s) {
@@ -48,6 +51,35 @@ struct SessionTerminal: View {
         .frame(height: 36)
         .glassEffect(.regular, in: .capsule)
         .padding(Spacing.s)
+    }
+}
+
+/// Over the terminal of a session that's asleep: what it was, and that a click brings it back (D56).
+private struct AsleepCover: View {
+    @Environment(Library.self) private var library
+    let idea: Idea
+    let session: IdeaSession
+
+    var body: some View {
+        let background = session.terminal.backgroundColor
+        Button { library.wake(idea.id) } label: {
+            VStack(spacing: Spacing.s) {
+                Image(systemName: "moon.zzz").font(.system(size: 22)).foregroundStyle(.secondary)
+                Text("Asleep").textStyle(.bodyStrong)
+                if let asked = session.lastPrompt ?? library.search.request(of: idea) {
+                    Text(asked).textStyle(.detail).lineLimit(3).multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                }
+                Text("Click or press a key to carry on").textStyle(.detail).foregroundStyle(.tertiary)
+            }
+            .padding(Spacing.l)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background(Color(nsColor: background))
+        .environment(\.colorScheme, background.isDark ? .dark : .light)
+        .help("Its conversation is kept. Claude starts again when you open it.")
     }
 }
 

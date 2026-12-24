@@ -111,6 +111,12 @@ final class Library {
     @ObservationIgnored private var isRestoringView = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var hooksTask: Task<Void, Never>?
+    /// Looks for servers and puts idle sessions to sleep (D56).
+    @ObservationIgnored private var housekeeping: Task<Void, Never>?
+    /// What sessions have listening on a port.
+    var servers: [RunningServer] = []
+    /// Servers being stopped, so they can't be stopped twice.
+    var stoppingServers: Set<pid_t> = []
     /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
     /// turns with nothing typed.
     private(set) var remoteControlWaiting: Set<UUID> = []
@@ -151,6 +157,7 @@ final class Library {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.settleWaiting() } }
+        housekeeping = Task { [weak self] in await self?.keepHouse() }
         Task { for project in projects { await Copies.prune(project) } }
     }
 
@@ -211,7 +218,10 @@ final class Library {
         // Looking at a finished session, or moving on from one, is having seen it.
         let left = selectedIdea
         if let scope { selectedIdeaIDs[scope] = idea.id }
-        for looked in [left?.id, idea.id].compactMap(\.self) { sessions[looked]?.seen() }
+        for looked in [left?.id, idea.id].compactMap(\.self) {
+            sessions[looked]?.seen()
+            sessions[looked]?.touched()
+        }
         if !byClicking { gridReveal = idea.id.uuidString }
         rememberView()
     }
@@ -1056,6 +1066,7 @@ final class Library {
             self?.settleIn(idea.id)
         }
         session.onClaudeSubmit = { [weak self] in self?.followName(idea.id) }
+        session.onWake = { [weak self] in self?.wake(idea.id) }
         sessions[idea.id] = session
         return session
     }
@@ -1082,6 +1093,7 @@ final class Library {
         if session.status != .working {
             followName(session.ideaID, after: [.zero])
             fileIfReady(session.ideaID)
+            lookForServers(after: .seconds(1))
             settleIn(session.ideaID)
         }
         switchIfWaiting(session.ideaID)
@@ -1153,7 +1165,10 @@ final class Library {
                         self?.watchTranscript(URL(filePath: path), of: event.ideaID, in: event.folder)
                     }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
-                    if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }
+                    if let prompt = event.prompt {
+                        self?.sessions[event.ideaID]?.lastPrompt = prompt
+                        self?.nameBlankSession(event.ideaID, from: prompt)
+                    }
                     if case .named(let title) = event.kind {
                         self?.take(SessionName(title), for: event.ideaID)
                     }
@@ -1405,13 +1420,15 @@ enum SettingsKey {
     static let lastScope = "lastScope"
     static let lastLayout = "lastLayout"
     static let lastSession = "lastSession"
+    /// How long a session has to be idle before it sleeps, in hours; 0 for never (D56).
+    static let sleepAfterHours = "sleepAfterHours"
     /// Where earlier quick sessions worked has been worked out (D55).
     static let hasLookedBack = "hasLookedBack"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
             defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
-            holdSpaceToTalk: true,
+            holdSpaceToTalk: true, sleepAfterHours: 3.0,
         ])
     }
 }

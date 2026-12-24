@@ -43,7 +43,7 @@ extension IdeaSession {
         case .done: detail ?? String(localized: "Done")
         case .failed: detail ?? String(localized: "Failed")
         // Closed agents say so on the bar that starts them again.
-        case .idle: isRunning ? detail : nil
+        case .idle: isAsleep ? String(localized: "Asleep") : isRunning ? detail : nil
         }
     }
 

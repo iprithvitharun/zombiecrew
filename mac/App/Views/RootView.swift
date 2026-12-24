@@ -109,6 +109,8 @@ private struct MainArea: View {
         if waiting > 0 { parts.append(waiting == 1 ? String(localized: "1 needs you") : String(localized: "\(waiting) need you")) }
         if working > 0 { parts.append(String(localized: "\(working) working")) }
         if done > 0 { parts.append(String(localized: "\(done) done")) }
+        let asleep = library.ideasInScope.filter { library.sessions[$0.id]?.isAsleep == true }.count
+        if asleep > 0 { parts.append(String(localized: "\(asleep) asleep")) }
         return parts.joined(separator: " · ")
     }
 

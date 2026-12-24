@@ -72,6 +72,12 @@ final class Search {
 
     init(library: Library) { self.library = library }
 
+    /// Says what a sleeping session was about before search has been opened once.
+    func loadPrompts() async {
+        guard let library else { return }
+        lastPrompts = await library.conversationIndex.lastPrompts()
+    }
+
     // MARK: Opening and closing
 
     /// Opens it, or puts it away when it's already showing this.

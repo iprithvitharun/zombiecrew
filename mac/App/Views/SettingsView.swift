@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.remoteControl) private var remoteControl = true
     @AppStorage(SettingsKey.skipPermissions) private var skipPermissions = false
     @AppStorage(SettingsKey.holdSpaceToTalk) private var holdSpaceToTalk = true
+    @AppStorage(SettingsKey.sleepAfterHours) private var sleepAfterHours = 3.0
     @State private var notifies: Bool?
 
     var body: some View {
@@ -36,6 +37,18 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("When you're in another app. You can answer a question right in the notification.")
+            }
+            Section {
+                Picker("Put idle sessions to sleep", selection: $sleepAfterHours) {
+                    Text("After 1 hour").tag(1.0)
+                    Text("After 3 hours").tag(3.0)
+                    Text("After 8 hours").tag(8.0)
+                    Text("Never").tag(0.0)
+                }
+            } footer: {
+                Text(
+                    "Frees the memory of sessions that have finished. Open one and it carries on where it was. Until then it can't be opened from your phone. Pinned sessions stay awake, and so do ones with a question, a draft or a server."
+                )
             }
             Section {
                 Toggle("Hold Space to talk to Claude", isOn: $holdSpaceToTalk)

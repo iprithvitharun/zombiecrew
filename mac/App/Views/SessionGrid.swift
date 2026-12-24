@@ -137,6 +137,7 @@ private struct TileHeader: View {
                 SessionNote(session: session)
             }
             Spacer(minLength: Spacing.s)
+            ServersButton(ideaID: idea.id)
             if idea.agent == .claude, library.usesRemoteControl(idea) || session.runningRemoteControl == true {
                 RemoteControlButton(idea: idea, session: session)
             }
@@ -242,6 +243,9 @@ struct SessionActions: View {
         }
         if let session = library.sessions[idea.id], session.turn.question != nil {
             Button("No Answer Needed") { session.dismissQuestion() }
+        }
+        if let session = library.sessions[idea.id], session.canSleep {
+            Button("Put to Sleep") { library.putToSleep(idea.id) }
         }
         Button("Show in Finder") { NSWorkspace.shared.selectFile(idea.copyPath, inFileViewerRootedAtPath: "") }
         Divider()

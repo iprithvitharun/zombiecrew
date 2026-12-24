@@ -32,6 +32,7 @@ struct Sidebar: View {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 NoticeCard()
                 NeedsYouList()
+                ServersRow()
                 Button("Open a folder…", systemImage: "folder.badge.plus") { library.showOpenPanel() }
                     .buttonStyle(.borderless)
                     .padding(.horizontal, Spacing.s)
@@ -155,7 +156,11 @@ private struct SessionRow: View {
     var body: some View {
         let session = library.sessions[idea.id]
         HStack(spacing: Spacing.s) {
-            StatusDot(session?.status.display ?? .idle).frame(width: 16)
+            if let session, session.isAsleep, session.status == .idle {
+                Image(systemName: "moon.zzz").font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 16)
+            } else {
+                StatusDot(session?.status.display ?? .idle).frame(width: 16)
+            }
             Text(idea.title).lineLimit(1)
             Spacer(minLength: 0)
         }

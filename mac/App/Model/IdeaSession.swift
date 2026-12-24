@@ -16,6 +16,13 @@ final class IdeaSession {
     private(set) var sessionID: String?
     private(set) var isPreparing = false
     private(set) var isRunning = false
+    /// Its agent was stopped because nothing was happening, to free its memory. It wakes with its
+    /// conversation when you open it (D56).
+    private(set) var isAsleep = false
+    /// The last thing you asked in it, to know it by while it sleeps.
+    @ObservationIgnored var lastPrompt: String?
+    /// When you last typed in it or opened it.
+    @ObservationIgnored private(set) var lastTouched = Date.distantPast
     /// Whether this run of Claude started with Remote Control. Nil when the agent isn't running.
     private(set) var runningRemoteControl: Bool?
 
@@ -44,6 +51,9 @@ final class IdeaSession {
     @ObservationIgnored var onClear: () -> Void = {}
     /// The user cleared the conversation with /clear.
     @ObservationIgnored var onConversationCleared: () -> Void = {}
+    /// A key was pressed in it while it slept.
+    @ObservationIgnored var onWake: () -> Void = {}
+    @ObservationIgnored private var isFallingAsleep = false
     /// Set while the agent stops to be started again: what to do once it has exited.
     @ObservationIgnored private var afterStop: (() -> Void)?
     /// What to go back to once the agent has started again: a finished turn still shows as done, and a
@@ -75,7 +85,7 @@ final class IdeaSession {
     /// Between turns with nothing typed: the app can type a command, or restart the agent, without
     /// losing anything the user wrote.
     var isBetweenTurns: Bool {
-        isRunning && afterStop == nil && !terminal.hasUnsentInput
+        isRunning && afterStop == nil && !isFallingAsleep && !terminal.hasUnsentInput
             && (status == .done || status == .idle || turn.question != nil)
     }
 
@@ -133,6 +143,29 @@ final class IdeaSession {
         terminal.stop()
     }
 
+    /// Whether stopping its agent now would lose nothing: it has finished, it has a conversation to come
+    /// back to, and nothing you typed, no question and nothing it started is waiting.
+    var canSleep: Bool {
+        isBetweenTurns && sessionID != nil && agent != .deepseek && !wouldLoseWork && turn.question == nil
+    }
+
+    /// Stops the agent until the session is wanted again. It keeps what it said, such as an offer.
+    func sleep() {
+        guard canSleep else { return }
+        isFallingAsleep = true
+        turnAcrossRestart = turn
+        terminal.stop()
+    }
+
+    /// Opens the app with a session that was asleep, or that hasn't been used for as long as that takes.
+    func startAsleep() {
+        guard canStart, !hasRun, sessionID != nil else { return }
+        isAsleep = true
+    }
+
+    /// You're looking at it, so it isn't idle.
+    func touched() { lastTouched = .now }
+
     /// The tab shows straight away while the copy is made.
     func prepare(copying: Bool = true) {
         isPreparing = true
@@ -151,6 +184,11 @@ final class IdeaSession {
         runningRemoteControl = agent == .claude ? remoteControl : nil
         terminal.onClear = { [weak self] in self?.onClear() }
         terminal.onInput = { [weak self] edit in
+            guard self?.isAsleep != true else {
+                self?.onWake()
+                return
+            }
+            self?.touched()
             self?.hasTyped = true
             self?.change { $0.typed(edit, into: agent) }
         }
@@ -191,6 +229,8 @@ final class IdeaSession {
         startedAt = .now
         conversations = sessionID.map { [$0] } ?? []
         leftRunning = 0
+        isAsleep = false
+        touched()
         terminal.start(plan)
         isRunning = true
         hasRun = true
@@ -308,6 +348,12 @@ final class IdeaSession {
         isRunning = false
         runningRemoteControl = nil
         cancelWork()
+        if isFallingAsleep {
+            // It still shows as done until you've looked.
+            isFallingAsleep = false
+            isAsleep = true
+            return
+        }
         if let then = afterStop {
             afterStop = nil
             if failure == nil {
