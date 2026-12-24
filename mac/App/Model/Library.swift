@@ -498,7 +498,8 @@ final class Library {
         let title = task.isEmpty ? IdeaNamer.blankTitle : IdeaNamer.quickTitle(for: task)
         var made: Idea
         if copies {
-            let (slug, path) = Copies.plan(for: project, title: title, paths: paths)
+            let (slug, path) = Copies.plan(
+                for: project, title: title, paths: paths, closed: Set(closedIdeas.map(\.idea.copyPath)))
             made = Idea(title: title, task: task, agent: agent, slug: slug, copyPath: path.path)
         } else {
             if project.kind == .quick {
@@ -546,6 +547,8 @@ final class Library {
                         return
                     }
                     updateIdea(idea.id) { $0.branch = branch }
+                    // Whatever changes in its copy from here on is a helper's work.
+                    helpers[idea.id]?.startedAt = .now
                 } else if !FileManager.default.fileExists(atPath: idea.copyPath) {
                     throw Copies.Failure.folderGone(idea.copyPath)
                 }
@@ -601,6 +604,7 @@ final class Library {
         }
         let idea = current(idea)
         sessions.removeValue(forKey: idea.id)?.close()
+        forgetHelpers(of: idea.id)
         update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
         guard Copies.isDisposable(idea, of: project) else {
             let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)

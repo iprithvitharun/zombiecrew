@@ -728,7 +728,8 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - In a project it works in its own copy, from the caller's last commit. If it changed files, it stays, asleep, and the answer says where they are. The caller brings them over and runs `crew close`, which only closes its own helpers.
   - `--here` is for work that only reads. With no project, it shares `~/ZombieCrew`.
   - At most 3 work at once (Settings: none, 1, 3 or 5), and a helper can't start helpers.
-  - Ask one something yourself, pin it, or have it open, and it doesn't close under you.
+  - Ask one something yourself, and it's your session from then on: nothing closes it but you. One that's pinned or open in front of you doesn't close either.
+  - Close the session that asked, and its helpers stay open with their results.
 - **How:** Claude runs the command in the background, which has no time limit, and hears when it ends. It asks the app every 3 seconds. The answer is `last_assistant_message` from the `Stop` hook. The caller's `Stop` lists the command, so its tile shows it's still waiting.
 - **Why:** agents opened sessions for each other nine times in a week, and nothing came back: the user carried the result over.
 - **Rejected:** typing the answer into the caller. It could land in the middle of the user's own typing.

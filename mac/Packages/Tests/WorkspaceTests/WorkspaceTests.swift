@@ -133,18 +133,66 @@ struct CopiesTests {
         #expect(await Copies.hasChanges(in: helper, of: project, startingAt: nil, since: .now), "unsure means yes")
     }
 
-    @Test("In a plain copy, only a file written since it was made is a change")
+    @Test("A closed session's place isn't given to a new one with the same name, so both can be open later")
+    func closedPlaces() async throws {
+        let repo = try makeFolder(["a.txt": "one"])
+        for arguments in [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]] {
+            try await Shell.git(arguments, in: repo)
+        }
+        let project = await ProjectInspector.project(at: repo, hue: "blue")
+        let paths = AppPaths(root: repo.deletingLastPathComponent().resolvingSymlinksInPath().appending(path: "support"))
+        let (slug, copy) = Copies.plan(for: project, title: "Run the tests", paths: paths)
+        var idea = Idea(title: "Run the tests", task: "", agent: .claude, slug: slug, copyPath: copy.path)
+        idea.branch = try await Copies.make(for: project, slug: slug, at: copy)
+        await Copies.lock(idea, of: project)
+        let trashed = try Copies.discard(idea, of: project)
+
+        let (second, place) = Copies.plan(for: project, title: "Run the tests", paths: paths)
+        #expect(second == "run-the-tests-2")
+        _ = try await Copies.make(for: project, slug: second, at: place)
+        let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: trashed?.path)
+        #expect(try await Copies.reopen(closed, in: project))
+        #expect(FileManager.default.fileExists(atPath: copy.appending(path: "a.txt").path))
+
+        // A plain folder has no record of its copies, so the app says which are taken.
+        let plain = await ProjectInspector.project(at: try makeFolder(["a.txt": "one"]), hue: "blue")
+        let (_, first) = Copies.plan(for: plain, title: "Run the tests", paths: paths)
+        #expect(Copies.plan(for: plain, title: "Run the tests", paths: paths, closed: [first.path]).slug == "run-the-tests-2")
+    }
+
+    @Test("In a plain copy, anything written, deleted, added or put back since it was made is a change")
     func plainCopyChanges() async throws {
         let folder = try makeFolder(["a/b.txt": "one"])
         let project = await ProjectInspector.project(at: folder, hue: "blue")
         let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
-        let (slug, copy) = Copies.plan(for: project, title: "Helper", paths: paths)
-        try await Task.sleep(for: .milliseconds(20))
-        let start = Date.now
-        _ = try await Copies.make(for: project, slug: slug, at: copy)
-        #expect(await !Copies.hasChanges(in: copy, of: project, startingAt: nil, since: start))
-        try Data("two".utf8).write(to: copy.appending(path: "a/b.txt"))
-        #expect(await Copies.hasChanges(in: copy, of: project, startingAt: nil, since: start))
+        let files = FileManager.default
+        let changes: [(String, (URL) throws -> Void)] = [
+            ("written", { try Data("two".utf8).write(to: $0.appending(path: "a/b.txt")) }),
+            ("deleted", { try files.removeItem(at: $0.appending(path: "a/b.txt")) }),
+            ("a new folder", { try files.createDirectory(at: $0.appending(path: "c"), withIntermediateDirectories: false) }),
+            ("a link", { try files.createSymbolicLink(at: $0.appending(path: "a/l"), withDestinationURL: $0) }),
+            (
+                "written with its old date",
+                {
+                    let file = $0.appending(path: "a/b.txt")
+                    let date = try files.attributesOfItem(atPath: file.path)[.modificationDate]!
+                    let handle = try FileHandle(forWritingTo: file)
+                    try handle.write(contentsOf: Data("two".utf8))
+                    try handle.close()
+                    try files.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+                }
+            ),
+        ]
+        for (name, change) in changes {
+            let (slug, copy) = Copies.plan(for: project, title: "Helper", paths: paths)
+            _ = try await Copies.make(for: project, slug: slug, at: copy)
+            let start = Date.now
+            _ = try String(contentsOf: copy.appending(path: "a/b.txt"), encoding: .utf8)
+            #expect(await !Copies.hasChanges(in: copy, of: project, startingAt: nil, since: start), "only read")
+            try await Task.sleep(for: .milliseconds(5))
+            try change(copy)
+            #expect(await Copies.hasChanges(in: copy, of: project, startingAt: nil, since: start), "\(name)")
+        }
     }
 
     @Test("A session in a real folder is never trashed, replaced or made again (D42)")

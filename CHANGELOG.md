@@ -31,6 +31,7 @@ Every release of ZombieCrew. The website's changelog and each GitHub release are
 ### Also
 
 - Long pastes, such as dictation, show as what you said in search instead of "[Pasted text #1]".
+- In a repository, a session with the same name as one you closed starts again instead of failing.
 
 ## 0.2.5 · 24 Dec 2026
 

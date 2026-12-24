@@ -18,11 +18,15 @@ struct HelperOrder {
 /// A helper at work.
 struct HelperRun {
     let callerID: UUID
-    let startedAt: Date
+    /// When its copy was ready.
+    var startedAt: Date
     /// The commit its copy started from.
     let commit: String?
     /// What it said as its turn ended, and when. Nil while it works.
-    var answer: (text: String, at: Date)?
+    var answer: (text: String, at: Date)? { didSet { isChanged = nil } }
+    /// Whether it changed files in its copy, once that has been looked at.
+    var isChanged: Bool?
+    var isLookingForChanges = false
     /// How often it was asked something. More than once means you've joined in.
     var prompts = 0
     /// Its answer was handed over, so it closes as soon as you aren't looking at it.
@@ -78,6 +82,7 @@ extension Library {
         if copies, isRepository, let from = callersCopy ?? project.map({ URL(filePath: $0.path) }) {
             commit = try? await Copies.commit(in: from)
             leavesChangesBehind = await Copies.hasUncommittedChanges(in: from)
+            guard self.idea(caller.id) != nil else { throw ControlError("The session that asked was closed.") }
         }
         let startedAt = Date.now
         let idea = startIdea(new.task, agent: agent, in: project, remoteControl: false, showing: false, helping: order)
@@ -95,8 +100,12 @@ extension Library {
 
     /// Something a helper's agent reported.
     func noticeHelper(_ event: HookEvent) {
-        guard helpers[event.ideaID] != nil else { return }
-        if event.prompt != nil { helpers[event.ideaID]?.prompts += 1 }
+        guard helpers[event.ideaID] != nil || idea(event.ideaID)?.helperOf != nil else { return }
+        if event.prompt != nil {
+            helpers[event.ideaID]?.prompts += 1
+            // The first was its task. Another is yours, so it's your session now, and nobody else closes it.
+            if helpers[event.ideaID]?.isJoinedByUser ?? true { updateIdea(event.ideaID) { $0.helperOf = nil } }
+        }
         switch event.kind {
         case .done: helpers[event.ideaID]?.answer = (event.reply ?? "", .now)
         case .working, .waitingForAgents, .interrupted, .limited: helpers[event.ideaID]?.answer = nil
@@ -105,7 +114,7 @@ extension Library {
     }
 
     /// What `crew helper` prints as it ends, or "wait".
-    func answer(ofHelper reference: String, for caller: Idea) async throws(ControlError) -> String {
+    func answer(ofHelper reference: String, for caller: Idea) throws(ControlError) -> String {
         guard let (id, run) = helpers.first(where: { id, run in
             run.callerID == caller.id && !run.isReported && id.uuidString.lowercased().hasPrefix(reference.lowercased())
         }) else { throw ControlError("That helper is gone.") }
@@ -122,24 +131,25 @@ extension Library {
         let hasServer = servers.contains { $0.sessionID == id }
         if session.leftRunning > 0, !hasServer, answer.at.timeIntervalSinceNow > -Self.patience { return "wait" }
 
-        var isChanged = false
-        if !idea.isInPlace, let project = project(containing: id) {
-            isChanged = await Copies.hasChanges(
-                in: URL(filePath: idea.copyPath), of: project, startingAt: run.commit, since: run.startedAt)
+        // Looking through a big copy can take longer than the command waits for one reply, and an answer
+        // given too late would be lost. So it's looked at on the side, and the command asks again.
+        guard let isChanged = idea.isInPlace ? false : run.isChanged else {
+            lookForChanges(byHelper: idea, since: answer.at)
+            return "wait"
         }
-        // You may have asked it something while its files were looked at.
-        guard helpers[id]?.answer != nil, sessions[id] != nil else { return "wait" }
 
         var lines = [answer.text.isEmpty ? "The helper finished without an answer." : answer.text, ""]
-        let current = self.idea(id) ?? idea
         if isChanged {
-            let branch = current.branch.map { " on branch \($0)," } ?? ""
-            lines.append(
-                "[Helper \(shortID(idea)) changed files. They're in \(idea.copyPath),\(branch) and nowhere else yet. Check them and bring over what you want, then run `crew close \(shortID(idea))`.]")
+            let branch = idea.branch.map { " on branch \($0)," } ?? ""
+            let next =
+                run.isJoinedByUser
+                ? "Check them and bring over what you want. The user has carried on in that session, so leave it open."
+                : "Check them and bring over what you want, then run `crew close \(shortID(idea))`."
+            lines.append("[Helper \(shortID(idea)) changed files. They're in \(idea.copyPath),\(branch) and nowhere else yet. \(next)]")
         } else if session.leftRunning > 0 {
             lines.append("[Helper \(shortID(idea)) is done, but its session stays open, because something it started is still running.]")
         } else {
-            lines.append(idea.isInPlace ? "[Helper \(shortID(idea)) is done.]" : "[Helper \(shortID(idea)) is done and changed no files in its copy.]")
+            lines.append(idea.isInPlace ? "[Helper \(shortID(idea)) is done.]" : "[Helper \(shortID(idea)) is done and changed no files in its copy\(idea.branch == nil ? "" : ", other than any git ignores").]")
         }
         if isChanged || session.leftRunning > 0 || answer.text.isEmpty {
             helpers[id] = nil
@@ -155,7 +165,26 @@ extension Library {
         return lines.joined(separator: "\n")
     }
 
+    private func lookForChanges(byHelper idea: Idea, since answered: Date) {
+        guard let run = helpers[idea.id], !run.isLookingForChanges else { return }
+        // With no project to compare with, it can't tell.
+        guard let project = project(containing: idea.id) else { helpers[idea.id]?.isChanged = true; return }
+        helpers[idea.id]?.isLookingForChanges = true
+        Task {
+            let isChanged = await Copies.hasChanges(
+                in: URL(filePath: idea.copyPath), of: project, startingAt: run.commit, since: run.startedAt)
+            helpers[idea.id]?.isLookingForChanges = false
+            // It may have gone on working meanwhile.
+            if helpers[idea.id]?.answer?.at == answered { helpers[idea.id]?.isChanged = isChanged }
+        }
+    }
+
     // MARK: Closing
+
+    /// A session that asked for help was closed, so nobody waits for the answer. Its helpers stay open.
+    func forgetHelpers(of callerID: UUID) {
+        for (id, run) in helpers where run.callerID == callerID { helpers[id] = nil }
+    }
 
     /// Helpers that have answered close by themselves, but never under your eyes, and not once you've asked
     /// one something yourself, pinned it or started typing: then it's your session.
@@ -184,7 +213,7 @@ extension Library {
     /// `crew close`: only a session's own helpers, and not one the user has taken over.
     func closeHelper(_ helper: Idea, of caller: Idea) throws(ControlError) -> String {
         guard helper.helperOf == caller.id else {
-            throw ControlError("You can only close helpers this session started. The user closes other sessions in the app.")
+            throw ControlError("You can only close helpers this session started, and not once the user has carried on in them. The user closes other sessions in the app.")
         }
         guard helper.pinnedAt == nil, sessions[helper.id]?.terminal.hasUnsentInput != true, !isLookedAt(helper.id) else {
             throw ControlError("The user has “\(helper.title)” open, so leave it to them.")

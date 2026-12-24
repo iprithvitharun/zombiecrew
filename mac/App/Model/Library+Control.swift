@@ -51,7 +51,7 @@ extension Library {
         case .projects: return projectsTable()
         case .new(let new): return try await start(new, from: caller, in: directory)
         case .helper(let helper): return try await startHelper(helper, from: caller, in: directory)
-        case .helperResult(let reference): return try await answer(ofHelper: reference, for: caller)
+        case .helperResult(let reference): return try answer(ofHelper: reference, for: caller)
         case .close(let reference): return try closeHelper(try session(reference, caller: caller), of: caller)
         case .pin(let reference, let on):
             let idea = try session(reference, caller: caller)

@@ -29,12 +29,17 @@ public enum Copies {
         }
     }
 
-    /// Where a new idea's copy will go, with the slug made unique.
-    public static func plan(for project: Project, title: String, paths: AppPaths) -> (slug: String, path: URL) {
+    /// Where a new idea's copy will go, with the slug made unique. A closed session's place stays its own
+    /// while it can still be reopened: `closed` has their folders, and git keeps a record of its worktrees.
+    public static func plan(for project: Project, title: String, paths: AppPaths, closed: Set<String> = []) -> (
+        slug: String, path: URL
+    ) {
         let base = title.slugified
+        let worktrees = project.isGitRepository ? worktreeNames(of: URL(filePath: project.path)) : []
         var slug = base
         var number = 2
         while project.ideas.contains(where: { $0.slug == slug })
+            || worktrees.contains(slug) || closed.contains(destination(for: project, slug: slug, paths: paths).path)
             || FileManager.default.fileExists(
                 atPath: destination(for: project, slug: slug, paths: paths).path)
         {
@@ -42,6 +47,19 @@ public enum Copies {
             number += 1
         }
         return (slug, destination(for: project, slug: slug, paths: paths))
+    }
+
+    /// What the folders of a repo's worktrees are called, as git has them on record, even if one is in the
+    /// Trash. Only the names: git spells a path its own way, such as `/private/var` for `/var`.
+    private static func worktreeNames(of repo: URL) -> Set<String> {
+        let records = repo.appending(path: ".git/worktrees")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: records.path)) ?? []
+        return Set(
+            names.compactMap { name in
+                // Each names the `.git` file inside its worktree.
+                (try? String(contentsOf: records.appending(path: "\(name)/gitdir"), encoding: .utf8))
+                    .map { URL(filePath: $0.trimmingCharacters(in: .whitespacesAndNewlines)).deletingLastPathComponent().lastPathComponent }
+            })
     }
 
     /// Makes the copy at `path`. Returns the branch for repo ideas. `source` is another copy of the project
@@ -76,7 +94,7 @@ public enum Copies {
         (try? await Shell.git(["status", "--porcelain"], in: folder))?.isEmpty == false
     }
 
-    /// Whether anything was changed in a copy since it was made. When it can't tell, it says yes, because
+    /// Whether anything was changed in a copy since it was made, at `start`. When it can't tell, it says yes, because
     /// the answer decides whether the copy may be put away.
     public static func hasChanges(in copy: URL, of project: Project, startingAt commit: String?, since start: Date) async -> Bool {
         if project.isGitRepository {
@@ -85,14 +103,26 @@ public enum Copies {
             else { return true }
             return !status.isEmpty
         }
-        // A clone keeps its files' dates, so a newer one was written here.
-        guard let files = FileManager.default.enumerator(
-            at: copy, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]) else { return true }
-        while let file = files.nextObject() as? URL {
-            guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]) else { return true }
-            if values.isRegularFile == true, (values.contentModificationDate ?? .now) >= start { return true }
+        // When something last changed about each file and folder, which no program can set. Adding, deleting
+        // or renaming one changes the folder it's in.
+        func isChanged(_ item: URL) -> Bool {
+            guard let changed = try? item.resourceValues(forKeys: [.attributeModificationDateKey]).attributeModificationDate
+            else { return true }
+            return changed > start
         }
-        return false
+        var isUnreadable = false
+        guard !isChanged(copy),
+            let items = FileManager.default.enumerator(
+                at: copy, includingPropertiesForKeys: [.attributeModificationDateKey],
+                errorHandler: { _, _ in
+                    isUnreadable = true
+                    return false
+                })
+        else { return true }
+        while let item = items.nextObject() as? URL {
+            if isChanged(item) { return true }
+        }
+        return isUnreadable
     }
 
     /// Whether `idea`'s folder is a copy the app made, which it may put in the Trash or in the
