@@ -1,0 +1,196 @@
+import AgentKit
+import AppKit
+import HarmonicCore
+import Workspace
+
+/// How a helper starts (D57).
+struct HelperOrder {
+    let callerID: UUID
+    /// The task with a helper's rules added. The session is still named after the task alone.
+    let task: String
+    let copies: Bool
+    /// The folder it works in when that isn't a copy.
+    var folder: String?
+    /// The copy its own copy starts from, when the session that asked works in one.
+    var source: URL?
+}
+
+/// A helper at work.
+struct HelperRun {
+    let callerID: UUID
+    let startedAt: Date
+    /// The commit its copy started from.
+    let commit: String?
+    /// What it said as its turn ended, and when. Nil while it works.
+    var answer: (text: String, at: Date)?
+    /// How often it was asked something. More than once means you've joined in.
+    var prompts = 0
+    /// Its answer was handed over, so it closes as soon as you aren't looking at it.
+    var isReported = false
+
+    var isJoinedByUser: Bool { prompts > 1 }
+}
+
+/// Helpers (D57): a session hands a long, separate piece of its work to another, which answers it and
+/// closes. The session that asked runs `crew helper` in the background, which waits here for the answer.
+extension Library {
+    /// How long an answer waits for something the helper left running, such as a build, to end first.
+    private static let patience: TimeInterval = 15 * 60
+
+    // MARK: Starting
+
+    func startHelper(_ new: ControlCommand.NewSession, from caller: Idea, in directory: String) async
+        throws(ControlError) -> String
+    {
+        let limit = UserDefaults.standard.integer(forKey: SettingsKey.helpers)
+        guard limit > 0 else { throw ControlError("The user has turned helpers off, so do this yourself.") }
+        guard caller.helperOf == nil else { throw ControlError("A helper can't start helpers. Do this yourself.") }
+        let working = projects.flatMap(\.ideas).filter { idea in
+            idea.helperOf != nil && [.working, .needsYou].contains(sessions[idea.id]?.status)
+        }
+        guard working.count < limit else {
+            throw ControlError(
+                "\(working.count) helper\(working.count == 1 ? " is" : "s are") working already, the most the user allows. Wait for one to finish, or do this yourself.")
+        }
+        // Of the agents, DeepSeek can't say what it answered.
+        let agent = new.agent ?? (newIdeaAgent == .deepseek ? .claude : newIdeaAgent)
+        guard agent != .deepseek else { throw ControlError("A helper can be claude or codex.") }
+        guard startableAgents.contains(agent) else {
+            throw ControlError("\(agent.displayName) isn't installed on this Mac.")
+        }
+        let project = try destination(new.project, caller: caller, in: directory)
+        try countStart()
+
+        // It goes on from the caller's own work when that's in a copy of the same project.
+        let isSameProject = project != nil && project?.id == self.project(containing: caller.id)?.id
+        let callersCopy = isSameProject && !caller.isInPlace ? URL(filePath: caller.copyPath) : nil
+        let copies = project != nil && !new.here
+        let isRepository = project?.isGitRepository == true
+        let place: AgentLauncher.HelperPlace =
+            project == nil ? .workspace : new.here ? .shared : isRepository ? .branch : .copy
+        var order = HelperOrder(
+            callerID: caller.id, task: AgentLauncher.helperTask(new.task, from: caller.title, in: place), copies: copies)
+        order.source = callersCopy
+        if new.here { order.folder = callersCopy?.path ?? project?.path }
+
+        var commit: String?
+        var leavesChangesBehind = false
+        if copies, isRepository, let from = callersCopy ?? project.map({ URL(filePath: $0.path) }) {
+            commit = try? await Copies.commit(in: from)
+            leavesChangesBehind = await Copies.hasUncommittedChanges(in: from)
+        }
+        let startedAt = Date.now
+        let idea = startIdea(new.task, agent: agent, in: project, remoteControl: false, showing: false, helping: order)
+        helpers[idea.id] = HelperRun(callerID: caller.id, startedAt: startedAt, commit: commit)
+        notice = Notice(message: String(localized: "“\(caller.title)” started a helper: “\(idea.title)”"))
+        _ = try await waitForCopy(of: idea)
+
+        // The command prints everything but the ID, then waits.
+        var lines = [shortID(idea), "Started helper \(shortID(idea)) “\(idea.title)”. Its answer comes here when it's done."]
+        if leavesChangesBehind { lines.append("It doesn't have your uncommitted changes: it started from the last commit.") }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: Its answer
+
+    /// Something a helper's agent reported.
+    func noticeHelper(_ event: HookEvent) {
+        guard helpers[event.ideaID] != nil else { return }
+        if event.prompt != nil { helpers[event.ideaID]?.prompts += 1 }
+        switch event.kind {
+        case .done: helpers[event.ideaID]?.answer = (event.reply ?? "", .now)
+        case .working, .waitingForAgents, .interrupted, .limited: helpers[event.ideaID]?.answer = nil
+        default: break
+        }
+    }
+
+    /// What `crew helper` prints as it ends, or "wait".
+    func answer(ofHelper reference: String, for caller: Idea) async throws(ControlError) -> String {
+        guard let (id, run) = helpers.first(where: { id, run in
+            run.callerID == caller.id && !run.isReported && id.uuidString.lowercased().hasPrefix(reference.lowercased())
+        }) else { throw ControlError("That helper is gone.") }
+        guard let idea = idea(id), let session = sessions[id] else {
+            helpers[id] = nil
+            throw ControlError("The helper was closed before it finished.")
+        }
+        if session.status == .failed {
+            helpers[id] = nil
+            throw ControlError(
+                "The helper stopped with an error: \(session.detail ?? "unknown"). Its session \(shortID(idea)) “\(idea.title)” is still open.")
+        }
+        guard let answer = run.answer, session.status != .working else { return "wait" }
+        let hasServer = servers.contains { $0.sessionID == id }
+        if session.leftRunning > 0, !hasServer, answer.at.timeIntervalSinceNow > -Self.patience { return "wait" }
+
+        var isChanged = false
+        if !idea.isInPlace, let project = project(containing: id) {
+            isChanged = await Copies.hasChanges(
+                in: URL(filePath: idea.copyPath), of: project, startingAt: run.commit, since: run.startedAt)
+        }
+        // You may have asked it something while its files were looked at.
+        guard helpers[id]?.answer != nil, sessions[id] != nil else { return "wait" }
+
+        var lines = [answer.text.isEmpty ? "The helper finished without an answer." : answer.text, ""]
+        let current = self.idea(id) ?? idea
+        if isChanged {
+            let branch = current.branch.map { " on branch \($0)," } ?? ""
+            lines.append(
+                "[Helper \(shortID(idea)) changed files. They're in \(idea.copyPath),\(branch) and nowhere else yet. Check them and bring over what you want, then run `crew close \(shortID(idea))`.]")
+        } else if session.leftRunning > 0 {
+            lines.append("[Helper \(shortID(idea)) is done, but its session stays open, because something it started is still running.]")
+        } else {
+            lines.append(idea.isInPlace ? "[Helper \(shortID(idea)) is done.]" : "[Helper \(shortID(idea)) is done and changed no files in its copy.]")
+        }
+        if isChanged || session.leftRunning > 0 || answer.text.isEmpty {
+            helpers[id] = nil
+            // Its memory isn't needed while its files wait to be looked at.
+            if !isLookedAt(id) { session.sleep() }
+        } else {
+            helpers[id]?.isReported = true
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                closeFinishedHelpers()
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: Closing
+
+    /// Helpers that have answered close by themselves, but never under your eyes, and not once you've asked
+    /// one something yourself, pinned it or started typing: then it's your session.
+    func closeFinishedHelpers() {
+        for (id, run) in helpers where run.isReported {
+            guard let idea = idea(id), let session = sessions[id], !run.isJoinedByUser, idea.pinnedAt == nil,
+                !session.terminal.hasUnsentInput
+            else {
+                helpers[id] = nil
+                continue
+            }
+            if isLookedAt(id) { continue }
+            helpers[id] = nil
+            let caller = self.idea(run.callerID)?.title
+            close(
+                idea,
+                saying: caller.map { String(localized: "“\($0)” has the answer from its helper “\(idea.title)”") }
+                    ?? String(localized: "The helper “\(idea.title)” is done"))
+        }
+    }
+
+    private func isLookedAt(_ ideaID: UUID) -> Bool {
+        selectedIdea?.id == ideaID && (layout == .focus || NSApp.isActive)
+    }
+
+    /// `crew close`: only a session's own helpers, and not one the user has taken over.
+    func closeHelper(_ helper: Idea, of caller: Idea) throws(ControlError) -> String {
+        guard helper.helperOf == caller.id else {
+            throw ControlError("You can only close helpers this session started. The user closes other sessions in the app.")
+        }
+        guard helper.pinnedAt == nil, sessions[helper.id]?.terminal.hasUnsentInput != true, !isLookedAt(helper.id) else {
+            throw ControlError("The user has “\(helper.title)” open, so leave it to them.")
+        }
+        helpers[helper.id] = nil
+        close(helper, saying: String(localized: "“\(caller.title)” closed its helper “\(helper.title)”"))
+        return "Closed “\(helper.title)”. The user can still reopen it."
+    }
+}

@@ -242,12 +242,14 @@ final class Search {
     /// The last thing you asked in a session: what tells one from another. Claude keeps it; other agents'
     /// sessions have only what they were started with.
     func request(of idea: Idea) -> String? {
-        if let id = library?.conversationID(of: idea), let last = lastPrompts[id] { return last }
-        return idea.task.isEmpty ? nil : idea.task
+        if let id = library?.conversationID(of: idea), let last = lastPrompts[id] {
+            return AgentLauncher.withoutHelperRules(last)
+        }
+        return idea.task.isEmpty ? nil : AgentLauncher.withoutHelperRules(idea.task)
     }
 
     func request(of conversation: ClaudeConversation) -> String {
-        lastPrompts[conversation.id] ?? conversation.firstPrompt
+        AgentLauncher.withoutHelperRules(lastPrompts[conversation.id] ?? conversation.firstPrompt)
     }
 
     // MARK: Keys

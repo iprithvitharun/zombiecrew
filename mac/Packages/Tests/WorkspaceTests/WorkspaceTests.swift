@@ -102,6 +102,51 @@ struct CopiesTests {
         #expect(FileManager.default.fileExists(atPath: path.appending(path: "index.html").path))
     }
 
+    @Test("A helper's copy starts from the other session's work, and says whether anything changed in it (D57)")
+    func helperCopies() async throws {
+        let folder = try makeFolder(["a.txt": "one"])
+        func git(_ arguments: String..., at place: URL? = nil) async throws {
+            _ = try await Shell.git(["-c", "user.name=t", "-c", "user.email=t@t"] + arguments, in: place ?? folder)
+        }
+        try await git("init", "-q")
+        try await git("add", ".")
+        try await git("commit", "-qm", "one")
+        let project = await ProjectInspector.project(at: folder, hue: "blue")
+        let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
+        let (first, session) = Copies.plan(for: project, title: "Session", paths: paths)
+        _ = try await Copies.make(for: project, slug: first, at: session)
+        try Data("two".utf8).write(to: session.appending(path: "a.txt"))
+        #expect(await Copies.hasUncommittedChanges(in: session))
+        try await git("commit", "-qam", "two", at: session)
+        #expect(await !Copies.hasUncommittedChanges(in: session))
+
+        let commit = try await Copies.commit(in: session)
+        let (slug, helper) = Copies.plan(for: project, title: "Helper", paths: paths)
+        #expect(try await Copies.make(for: project, slug: slug, at: helper, from: session) == "idea/helper")
+        #expect(try String(contentsOf: helper.appending(path: "a.txt"), encoding: .utf8) == "two")
+        #expect(await !Copies.hasChanges(in: helper, of: project, startingAt: commit, since: .now))
+        try Data("three".utf8).write(to: helper.appending(path: "b.txt"))
+        #expect(await Copies.hasChanges(in: helper, of: project, startingAt: commit, since: .now))
+        try await git("add", ".", at: helper)
+        try await git("commit", "-qm", "three", at: helper)
+        #expect(await Copies.hasChanges(in: helper, of: project, startingAt: commit, since: .now), "committed too")
+        #expect(await Copies.hasChanges(in: helper, of: project, startingAt: nil, since: .now), "unsure means yes")
+    }
+
+    @Test("In a plain copy, only a file written since it was made is a change")
+    func plainCopyChanges() async throws {
+        let folder = try makeFolder(["a/b.txt": "one"])
+        let project = await ProjectInspector.project(at: folder, hue: "blue")
+        let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
+        let (slug, copy) = Copies.plan(for: project, title: "Helper", paths: paths)
+        try await Task.sleep(for: .milliseconds(20))
+        let start = Date.now
+        _ = try await Copies.make(for: project, slug: slug, at: copy)
+        #expect(await !Copies.hasChanges(in: copy, of: project, startingAt: nil, since: start))
+        try Data("two".utf8).write(to: copy.appending(path: "a/b.txt"))
+        #expect(await Copies.hasChanges(in: copy, of: project, startingAt: nil, since: start))
+    }
+
     @Test("A session in a real folder is never trashed, replaced or made again (D42)")
     func realFoldersStay() async throws {
         let folder = try makeFolder(["notes.txt": "mine"])

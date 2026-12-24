@@ -191,6 +191,7 @@ private struct TileHeader: View {
             parts.append(project.name)
         }
         if idea.agent != .claude { parts.append(idea.agent.displayName) }
+        if let caller = idea.helperOf.flatMap(library.idea) { parts.append(String(localized: "Helper for “\(caller.title)”")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

@@ -46,6 +46,8 @@ public struct HookEvent: Equatable, Sendable {
     /// How many things Claude leaves running or scheduled as its turn ends, such as a dev server. They'd
     /// stop with it. Nil when the event doesn't say.
     public let leftRunning: Int?
+    /// The last thing the agent said, when its turn ends: a helper's answer (D57).
+    public let reply: String?
     /// A file the agent changed, or the folder its command went to (D55).
     public let work: Work?
     /// The folder the agent is in as it says this.
@@ -63,7 +65,7 @@ public struct HookEvent: Equatable, Sendable {
 
     public init(
         ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
-        leftRunning: Int? = nil, work: Work? = nil, folder: String? = nil
+        leftRunning: Int? = nil, reply: String? = nil, work: Work? = nil, folder: String? = nil
     ) {
         self.ideaID = ideaID
         self.kind = kind
@@ -71,6 +73,7 @@ public struct HookEvent: Equatable, Sendable {
         self.sessionID = sessionID
         self.transcriptPath = transcriptPath
         self.leftRunning = leftRunning
+        self.reply = reply
         self.work = work
         self.folder = folder
     }
@@ -130,12 +133,18 @@ public struct HookEvent: Equatable, Sendable {
             default: nil
             }
         let transcript = payload["transcript_path"] as? String
+        let reply: String? =
+            switch fields[1] {
+            case "stop": payload["last_assistant_message"] as? String
+            case "codex": payload["last-assistant-message"] as? String
+            default: nil
+            }
         return kind.map {
             HookEvent(
                 ideaID: ideaID, kind: $0, prompt: prompt?.isEmpty == false ? prompt : nil,
                 sessionID: sessionID?.isEmpty == false ? sessionID : nil,
                 transcriptPath: transcript?.isEmpty == false ? transcript : nil,
-                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil,
+                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil, reply: reply,
                 work: fields[1] == "tool" && payload["error"] == nil
                     ? work(tool: payload["tool_name"] as? String, input: payload["tool_input"] as? [String: Any]) : nil,
                 folder: payload["cwd"] as? String)
@@ -200,12 +209,14 @@ public struct HookEvent: Equatable, Sendable {
     }
 
     /// How many agents Claude is still waiting for as its turn ends. Commands don't count: a dev server
-    /// runs for as long as the session does. Nor do teammates, who stay on when they have nothing to do.
+    /// runs for as long as the session does. Only `crew helper` does, which ends with the helper's answer
+    /// (D57). Nor do teammates, who stay on when they have nothing to do.
     private static func runningAgents(_ payload: [String: Any]) -> Int? {
         let tasks = payload["background_tasks"] as? [[String: Any]] ?? []
         let agents = tasks.filter { task in
-            ["subagent", "workflow", "cloud session"].contains(task["type"] as? String)
-                && task["status"] as? String == "running"
+            guard task["status"] as? String == "running" else { return false }
+            return ["subagent", "workflow", "cloud session"].contains(task["type"] as? String)
+                || (task["command"] as? String)?.contains(#/\b(crew|harmonic) helper\b/#) == true
         }
         return agents.isEmpty ? nil : agents.count
     }
@@ -380,6 +391,33 @@ public enum Helper {
           printf '%s\n' "${answer#*$'\n'}"
         }
 
+        # Starts a helper, then waits for it and prints its answer. An agent runs this in the background,
+        # and hears when it ends. Without an answer three times in a row, the app has gone.
+        helper() {
+          answer="$(control helper "$@")"; code=$?
+          if [ $code -ne 0 ]; then printf '%s\n' "$answer"; exit $code; fi
+          id="${answer%%$'\n'*}"
+          printf '%s\n' "${answer#*$'\n'}"
+          silent=0
+          while sleep 3; do
+            answer="$(control helper-result "$id" 2>/dev/null)"; code=$?
+            if [ "$answer" = wait ]; then silent=0; continue; fi
+            if [ -n "$answer" ]; then printf '\n%s\n' "$answer"; exit $code; fi
+            silent=$((silent + 1))
+            if [ $silent -ge 3 ]; then echo "crew: the app stopped answering, so the helper's answer is only in its session." >&2; exit 1; fi
+          done
+        }
+
+        # A task given as `-` is read from standard input, so it needs no quoting.
+        if [ "$1" = new ] || [ "$1" = helper ]; then
+          words=()
+          for word in "$@"; do
+            [ "$word" = - ] && word="$(cat)"
+            words+=("$word")
+          done
+          set -- "${words[@]}"
+        fi
+
         case "$1" in
           show)
             # The result pane went in D49. Conversations from before then still call this.
@@ -392,8 +430,10 @@ public enum Helper {
             json="${@: -1}"
             printf '%s' "$json" | post codex
             [ $# -gt 2 ] && "${@:2:$#-2}" "$json" >/dev/null 2>&1 & ;;
-          sessions|projects|new|pin|unpin|remote-control|add-project)
+          sessions|projects|new|close|pin|unpin|remote-control|add-project)
             control "$@" ;;
+          helper)
+            shift; helper "$@" ;;
           help|-h|--help)
             usage ;;
           *)

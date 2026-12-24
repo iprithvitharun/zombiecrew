@@ -82,6 +82,12 @@ struct HookTests {
         #expect(try kind("stop", "{}") == .done(asking: nil))
         // A dev server isn't work in progress; an agent Claude is waiting for is.
         #expect(try kind("stop", #"{"background_tasks":[{"type":"shell","status":"running"}]}"#) == .done(asking: nil))
+        // Only a helper's command counts: it ends with the helper's answer (D57).
+        let helper = #"{"background_tasks":[{"type":"shell","status":"running","command":"cd /x && crew helper \"Read it\""}]}"#
+        #expect(try kind("stop", helper) == .waitingForAgents(1, asking: nil))
+        #expect(
+            try kind("stop", #"{"background_tasks":[{"type":"shell","status":"running","command":"npm run crew"}]}"#)
+                == .done(asking: nil))
         // Teammates stay on with nothing to do.
         #expect(try kind("stop", #"{"background_tasks":[{"type":"teammate","status":"running"}]}"#) == .done(asking: nil))
         #expect(
@@ -336,6 +342,25 @@ struct LaunchTests {
         #expect(command.contains("crew new"), "Claude learns the command that starts sessions")
     }
 
+    @Test("Claude may start helpers by itself only when they're allowed, and a helper never (D57)")
+    func helpers() {
+        var idea = idea
+        func command(_ helpers: Int) -> String {
+            AgentLauncher.command(
+                for: idea, in: project, resume: false, options: LaunchOptions(helpers: helpers), paths: paths)
+        }
+        #expect(command(3).contains("crew helper \"TASK\"") && command(3).contains("At most 3 can work at once"))
+        #expect(!command(0).contains("crew helper"))
+        idea.helperOf = UUID()
+        #expect(!command(3).contains("crew helper"))
+        let task = AgentLauncher.helperTask("Read the logs", from: "Fix the build", in: .shared)
+        #expect(task.hasPrefix("Read the logs\n\n(You are a helper: another session, “Fix the build”"))
+        #expect(task.contains("don't change files in it"))
+        #expect(AgentLauncher.withoutHelperRules(task) == "Read the logs")
+        #expect(AgentLauncher.withoutHelperRules("Fix it\n\n(soon)") == "Fix it\n\n(soon)")
+        #expect(!AgentLauncher.helperTask("x", from: "y", in: .branch).contains("don't change files"))
+    }
+
     @Test("Claude resumes its own session, or starts the task again if it never began")
     func claudeResume() {
         var idea = idea
@@ -366,7 +391,7 @@ struct LaunchTests {
         idea.task = ""
         let fresh = AgentLauncher.command(for: idea, in: project, resume: false, options: LaunchOptions(), paths: paths)
         #expect(
-            fresh.hasSuffix(AgentLauncher.controlPrompt(appName: "ZombieCrew").shellQuoted),
+            fresh.hasSuffix(AgentLauncher.controlPrompt(for: idea, options: LaunchOptions()).shellQuoted),
             "nothing after the system prompt: no task")
         #expect(!AgentLauncher.startsTask(idea, resume: false))
         #expect(

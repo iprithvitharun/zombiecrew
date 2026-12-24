@@ -44,8 +44,9 @@ public enum Copies {
         return (slug, destination(for: project, slug: slug, paths: paths))
     }
 
-    /// Makes the copy at `path`. Returns the branch for repo ideas.
-    public static func make(for project: Project, slug: String, at path: URL) async throws -> String? {
+    /// Makes the copy at `path`. Returns the branch for repo ideas. `source` is another copy of the project
+    /// to start from: a helper starts from the work of the session that asked for it (D57).
+    public static func make(for project: Project, slug: String, at path: URL, from source: URL? = nil) async throws -> String? {
         try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         if project.kind == .quick {
             try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
@@ -54,14 +55,44 @@ public enum Copies {
         let original = URL(filePath: project.path)
         if project.isGitRepository {
             let branch = try await freeBranchName("idea/\(slug)", in: original)
-            try await Shell.git(["worktree", "add", "-b", branch, path.path], in: original)
+            let start = if let source { try await [commit(in: source)] } else { [String]() }
+            try await Shell.git(["worktree", "add", "-b", branch, path.path] + start, in: original)
             return branch
         }
-        guard clonefile(original.path, path.path, 0) == 0 else {
+        guard clonefile((source ?? original).path, path.path, 0) == 0 else {
             if errno == EXDEV || errno == ENOTSUP { throw Failure.cannotClone(project.name) }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         return nil
+    }
+
+    /// The last commit in a repo folder.
+    public static func commit(in folder: URL) async throws -> String {
+        try await Shell.git(["rev-parse", "--verify", "HEAD"], in: folder)
+    }
+
+    /// Whether a repo folder has changes that aren't committed, so a new worktree wouldn't have them.
+    public static func hasUncommittedChanges(in folder: URL) async -> Bool {
+        (try? await Shell.git(["status", "--porcelain"], in: folder))?.isEmpty == false
+    }
+
+    /// Whether anything was changed in a copy since it was made. When it can't tell, it says yes, because
+    /// the answer decides whether the copy may be put away.
+    public static func hasChanges(in copy: URL, of project: Project, startingAt commit: String?, since start: Date) async -> Bool {
+        if project.isGitRepository {
+            guard let commit, let now = try? await self.commit(in: copy), now == commit,
+                let status = try? await Shell.git(["status", "--porcelain"], in: copy)
+            else { return true }
+            return !status.isEmpty
+        }
+        // A clone keeps its files' dates, so a newer one was written here.
+        guard let files = FileManager.default.enumerator(
+            at: copy, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]) else { return true }
+        while let file = files.nextObject() as? URL {
+            guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]) else { return true }
+            if values.isRegularFile == true, (values.contentModificationDate ?? .now) >= start { return true }
+        }
+        return false
     }
 
     /// Whether `idea`'s folder is a copy the app made, which it may put in the Trash or in the

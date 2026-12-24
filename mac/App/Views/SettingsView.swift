@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.skipPermissions) private var skipPermissions = false
     @AppStorage(SettingsKey.holdSpaceToTalk) private var holdSpaceToTalk = true
     @AppStorage(SettingsKey.sleepAfterHours) private var sleepAfterHours = 3.0
+    @AppStorage(SettingsKey.helpers) private var helpers = 3
     @State private var notifies: Bool?
 
     var body: some View {
@@ -48,6 +49,18 @@ struct SettingsView: View {
             } footer: {
                 Text(
                     "Frees the memory of sessions that have finished. Open one and it carries on where it was. Until then it can't be opened from your phone. Pinned sessions stay awake, and so do ones with a question, a draft or a server."
+                )
+            }
+            Section {
+                Picker("Helpers at once", selection: $helpers) {
+                    Text("None").tag(0)
+                    Text("1").tag(1)
+                    Text("3").tag(3)
+                    Text("5").tag(5)
+                }
+            } footer: {
+                Text(
+                    "Claude can start a helper by itself for a long, separate piece of work. It opens as a session you can watch, sends its answer back and closes. It uses your plan like any session. Applies to newly started sessions."
                 )
             }
             Section {

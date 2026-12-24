@@ -62,6 +62,8 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     /// The project folder its work turned out to be in, when it was started with no project (D55). Its agent
     /// may still run in `copyPath`, which is where its conversation is filed.
     public var workFolder: String?
+    /// The session that started this one to do a piece of its work, and gets its answer (D57).
+    public var helperOf: UUID?
     /// The user chose where it's listed, so the app leaves it there.
     public var isPlacedByUser: Bool?
     public var createdAt: Date

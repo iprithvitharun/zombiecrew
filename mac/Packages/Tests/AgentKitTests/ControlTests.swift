@@ -175,6 +175,34 @@ struct ControlTests {
         }
     }
 
+    @Test("helper: a task and where it works, without the options that are for the user's sessions (D57)")
+    func parseHelper() throws {
+        #expect(try ControlCommand.parse(["helper", "Read", "it"]) == .helper(.init(task: "Read it")))
+        #expect(
+            try ControlCommand.parse(["helper", "--here", "-a", "codex", "-p", "site", "Read it"])
+                == .helper(.init(task: "Read it", project: .named("site"), agent: .codex, here: true)))
+        #expect(try ControlCommand.parse(["helper-result", "1a2b"]) == .helperResult(session: "1a2b"))
+        for arguments in [["helper"], ["helper", "--quick", "x"], ["helper", "--copy", "x"], ["helper", "--remote-control", "x"], ["new", "--here", "x"]] {
+            #expect(throws: ControlError.self, "\(arguments)") { try ControlCommand.parse(arguments) }
+        }
+    }
+
+    @Test("`crew helper` waits for the helper and prints its answer; its task can come from standard input")
+    func helperWaits() async throws {
+        let paths = try paths()
+        let environment = environment(paths, idea: UUID()).map { $0.shellQuoted }.joined(separator: " ")
+        async let output = Shell.run(
+            "/bin/bash", ["-c", "printf 'Read \"it\"\\n$HOME' | env \(environment) \(paths.helper.path.shellQuoted) helper --here -"])
+        let request = try await nextRequest(in: paths)
+        #expect(request.arguments == ["helper", "--here", "Read \"it\"\n$HOME"])
+        request.reply("1a2b3c4d\nStarted a helper.", in: paths.replies)
+        let first = try await nextRequest(in: paths)
+        #expect(first.arguments == ["helper-result", "1a2b3c4d"])
+        first.reply("wait", in: paths.replies)
+        try await nextRequest(in: paths).reply("It says 42.\n\nIt changed nothing.", in: paths.replies)
+        #expect(try await output == "Started a helper.\n\nIt says 42.\n\nIt changed nothing.")
+    }
+
     @Test("The other commands, and nothing that closes or types into a session")
     func parseOthers() throws {
         #expect(try ControlCommand.parse(["sessions"]) == .sessions)
@@ -184,7 +212,8 @@ struct ControlTests {
         #expect(try ControlCommand.parse(["remote-control", "1a2b", "OFF"]) == .remoteControl(session: "1a2b", on: false))
         #expect(try ControlCommand.parse(["remote-control", "on"]) == .remoteControl(session: "this", on: true))
         #expect(try ControlCommand.parse(["add-project", "~/code/site"]) == .addProject(path: "~/code/site"))
-        for arguments in [[], ["sessions", "x"], ["pin"], ["remote-control", "x", "maybe"], ["close", "x"], ["send", "x"]] {
+        #expect(try ControlCommand.parse(["close", "1a2b"]) == .close(session: "1a2b"), "its own helpers; the app checks")
+        for arguments in [[], ["sessions", "x"], ["pin"], ["remote-control", "x", "maybe"], ["close"], ["send", "x"]] {
             #expect(throws: ControlError.self, "\(arguments)") { try ControlCommand.parse(arguments) }
         }
     }

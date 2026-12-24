@@ -92,6 +92,7 @@ extension Library {
         while !Task.isCancelled {
             if NSApp.isActive || looks % 5 == 0 { await lookForServers() }
             looks += 1
+            closeFinishedHelpers()
             sleepWhatIsIdle()
             try? await Task.sleep(for: .seconds(min(60, max(2, (sleepsAfter ?? 3600) / 4))))
         }

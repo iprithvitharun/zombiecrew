@@ -4,7 +4,8 @@ import HarmonicCore
 import Workspace
 
 /// The `crew` command in a session's terminal: an agent can list, start and organize sessions
-/// (D31), through the same code as the menus. It can't close, keep or type into a session. Any program
+/// (D31), through the same code as the menus. It can't keep or type into a session, or close any but the
+/// helpers it started (D57). Any program
 /// on the Mac can leave a request, so each one is checked here, whoever sent it.
 extension Library {
     /// The most sessions the command starts in a minute, so a runaway agent can't flood the app.
@@ -49,6 +50,9 @@ extension Library {
         case .sessions: return sessionsTable(caller: caller)
         case .projects: return projectsTable()
         case .new(let new): return try await start(new, from: caller, in: directory)
+        case .helper(let helper): return try await startHelper(helper, from: caller, in: directory)
+        case .helperResult(let reference): return try await answer(ofHelper: reference, for: caller)
+        case .close(let reference): return try closeHelper(try session(reference, caller: caller), of: caller)
         case .pin(let reference, let on):
             let idea = try session(reference, caller: caller)
             if (idea.pinnedAt != nil) != on { togglePin(idea) }
@@ -75,12 +79,7 @@ extension Library {
             throw ControlError("Remote Control is for Claude sessions only.")
         }
         let project = try destination(new.project, caller: caller, in: directory)
-        controlStarts.removeAll { $0 < .now.addingTimeInterval(-60) }
-        guard controlStarts.count < Self.controlStartsPerMinute else {
-            throw ControlError(
-                "\(Self.controlStartsPerMinute) sessions started in the last minute already. Try again in a minute.")
-        }
-        controlStarts.append(.now)
+        try countStart()
 
         let idea = startIdea(
             new.task, agent: agent, in: project, remoteControl: new.remoteControl, askedForCopy: new.copy,
@@ -115,9 +114,18 @@ extension Library {
         return lines.joined(separator: "\n")
     }
 
+    func countStart() throws(ControlError) {
+        controlStarts.removeAll { $0 < .now.addingTimeInterval(-60) }
+        guard controlStarts.count < Self.controlStartsPerMinute else {
+            throw ControlError(
+                "\(Self.controlStartsPerMinute) sessions started in the last minute already. Try again in a minute.")
+        }
+        controlStarts.append(.now)
+    }
+
     /// Waits for a new session's copy of its project, so a start that fails is reported to the caller,
     /// not only on the Mac. False when the copy is still being made after 10 s.
-    private func waitForCopy(of idea: Idea) async throws(ControlError) -> Bool {
+    func waitForCopy(of idea: Idea) async throws(ControlError) -> Bool {
         for _ in 0..<100 {
             if let failure = startFailures.removeValue(forKey: idea.id) {
                 throw ControlError("Couldn't start “\(idea.title)”. \(failure)")
@@ -135,7 +143,7 @@ extension Library {
     }
 
     /// Where `new` starts a session: nil for no project.
-    private func destination(_ choice: ControlCommand.ProjectChoice, caller: Idea, in directory: String)
+    func destination(_ choice: ControlCommand.ProjectChoice, caller: Idea, in directory: String)
         throws(ControlError) -> Project?
     {
         switch choice {
@@ -213,7 +221,8 @@ extension Library {
             let state = usesRemoteControl(idea) ? "on" : "off"
             let changing = remoteControlWaiting.contains(idea.id) || switchingRemoteControl[idea.id] != nil
             let remote = idea.agent == .claude ? (changing ? "turning \(state)" : state) : "-"
-            let title = idea.id == caller.id ? "\(idea.title)  (this session)" : idea.title
+            var title = idea.id == caller.id ? "\(idea.title)  (this session)" : idea.title
+            if let parent = idea.helperOf { title += parent == caller.id ? "  (your helper)" : "  (a helper)" }
             table.append([
                 shortID(idea), status(of: idea), idea.agent.rawValue, remote, idea.pinnedAt == nil ? "no" : "yes",
                 project.name, title,
@@ -238,6 +247,7 @@ extension Library {
         if awaitingTrust.contains(where: { $0.ideaID == idea.id }) { return "asking-trust" }
         guard let session = sessions[idea.id] else { return "stopped" }
         if session.isPreparing { return "starting" }
+        if session.isAsleep { return "asleep" }
         if !session.isRunning { return session.status == .failed ? "failed" : "stopped" }
         return switch session.status {
         case .working: "working"
@@ -279,7 +289,7 @@ extension Library {
                 : "More than one session is called “\(reference)”. Use its ID from `crew sessions`.")
     }
 
-    private func shortID(_ idea: Idea) -> String {
+    func shortID(_ idea: Idea) -> String {
         String(idea.id.uuidString.lowercased().prefix(8))
     }
 

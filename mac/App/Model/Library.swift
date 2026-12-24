@@ -117,6 +117,8 @@ final class Library {
     var servers: [RunningServer] = []
     /// Servers being stopped, so they can't be stopped twice.
     var stoppingServers: Set<pid_t> = []
+    /// Helpers whose answer a session still waits for, or that are about to close (D57).
+    @ObservationIgnored var helpers: [UUID: HelperRun] = [:]
     /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
     /// turns with nothing typed.
     private(set) var remoteControlWaiting: Set<UUID> = []
@@ -471,7 +473,8 @@ final class Library {
         guard project.kind != .quick else { return nil }
         let root = Copies.canonical(project.path)
         return projects.lazy.flatMap(\.ideas).first { idea in
-            guard idea.isInPlace, idea.id != ideaID else { return false }
+            // A helper in the folder only reads (D57).
+            guard idea.isInPlace, idea.id != ideaID, idea.helperOf == nil else { return false }
             return [idea.copyPath, idea.workFolder].compactMap(\.self)
                 .contains { WorkFolder.contains(root, Copies.canonical($0)) }
         }
@@ -484,10 +487,10 @@ final class Library {
     @discardableResult
     func startIdea(
         _ task: String, agent: AgentKind, in project: Project?, remoteControl: Bool? = nil, askedForCopy: Bool = false,
-        showing: Bool = true
+        showing: Bool = true, helping caller: HelperOrder? = nil
     ) -> Idea {
         // Decided and recorded in one go on the main actor, so two quick starts can't both take the folder.
-        let copies = usesCopy(in: project, agent: agent, askedForCopy: askedForCopy)
+        let copies = caller?.copies ?? usesCopy(in: project, agent: agent, askedForCopy: askedForCopy)
         let occupant = project.flatMap { occupant(of: $0) }
         let project = project ?? makeQuickProject()
         let title = task.isEmpty ? IdeaNamer.blankTitle : IdeaNamer.quickTitle(for: task)
@@ -499,11 +502,15 @@ final class Library {
             if project.kind == .quick {
                 try? FileManager.default.createDirectory(at: AppPaths.workspace, withIntermediateDirectories: true)
             }
-            let folder = project.kind == .quick ? AppPaths.workspace.path : project.path
+            let folder = caller?.folder ?? (project.kind == .quick ? AppPaths.workspace.path : project.path)
             made = Idea(title: title, task: task, agent: agent, slug: title.slugified, copyPath: folder)
             made.inPlace = true
         }
         if agent == .claude { made.remoteControl = remoteControl }
+        if let caller {
+            made.helperOf = caller.callerID
+            made.task = caller.task
+        }
         let idea = made
         // Unselected scopes show their newest session, so hold on to the one in view.
         if !showing, let scope, selectedIdeaIDs[scope] == nil, let shown = selectedIdea {
@@ -531,7 +538,7 @@ final class Library {
             do {
                 if copies {
                     let branch = try await Copies.make(
-                        for: project, slug: idea.slug, at: URL(filePath: idea.copyPath))
+                        for: project, slug: idea.slug, at: URL(filePath: idea.copyPath), from: caller?.source)
                     guard self.project(containing: idea.id) != nil else {
                         putAway(idea, of: project)  // Closed while its copy was being made.
                         return
@@ -578,7 +585,9 @@ final class Library {
     /// Closes an idea: its agent stops and its copy goes to the Trash, with Undo. It stays in Recently
     /// Closed for 30 days, so it can be reopened with its conversation (D39). A session that works in a
     /// real folder only stops: its folder stays exactly where it is (D42).
-    func close(_ idea: Idea) {
+    /// `message` replaces the usual notice when it wasn't you who closed it (D57). It still offers Undo, but
+    /// leaves ⌘Z alone, which is for what you did.
+    func close(_ idea: Idea, saying message: String? = nil) {
         guard let project = project(containing: idea.id) else { return }
         // Closing the one session on screen goes back to the others, not to whichever is next.
         if layout == .focus, selectedIdea?.id == idea.id { layout = .grid }
@@ -595,10 +604,7 @@ final class Library {
             let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
             remember(closed)
             scheduleSave()
-            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Session")) {
-                [weak self] in
-                self?.reopen(closed)
-            }
+            sayClosed(closed, message)
             return
         }
         Task {
@@ -616,10 +622,18 @@ final class Library {
             let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: trashed?.path)
             remember(closed)
             scheduleSave()
-            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Session")) {
-                [weak self] in
-                self?.reopen(closed)
-            }
+            sayClosed(closed, message)
+        }
+    }
+
+    private func sayClosed(_ closed: ClosedIdea, _ message: String?) {
+        if let message {
+            notice = Notice(message: message) { [weak self] in self?.reopen(closed) }
+            return
+        }
+        offerUndo(String(localized: "Closed “\(closed.idea.title)”"), named: String(localized: "Close Session")) {
+            [weak self] in
+            self?.reopen(closed)
         }
     }
 
@@ -999,7 +1013,8 @@ final class Library {
         let defaults = UserDefaults.standard
         return LaunchOptions(
             remoteControl: defaults.bool(forKey: SettingsKey.remoteControl),
-            skipPermissions: defaults.bool(forKey: SettingsKey.skipPermissions), appName: AppInfo.name)
+            skipPermissions: defaults.bool(forKey: SettingsKey.skipPermissions), appName: AppInfo.name,
+            helpers: defaults.integer(forKey: SettingsKey.helpers))
     }
 
     func launch(_ ideaID: UUID, resume: Bool) {
@@ -1160,13 +1175,14 @@ final class Library {
                     guard let event = HookEvent.take(file) else { continue }
                     self?.sessions[event.ideaID]?.handle(event.kind)
                     if let count = event.leftRunning { self?.sessions[event.ideaID]?.leftRunning = count }
+                    self?.noticeHelper(event)
                     if let work = event.work { self?.noticeWork(work, in: event.ideaID) }
                     if let path = event.transcriptPath {
                         self?.watchTranscript(URL(filePath: path), of: event.ideaID, in: event.folder)
                     }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt {
-                        self?.sessions[event.ideaID]?.lastPrompt = prompt
+                        self?.sessions[event.ideaID]?.lastPrompt = AgentLauncher.withoutHelperRules(prompt)
                         self?.nameBlankSession(event.ideaID, from: prompt)
                     }
                     if case .named(let title) = event.kind {
@@ -1422,13 +1438,15 @@ enum SettingsKey {
     static let lastSession = "lastSession"
     /// How long a session has to be idle before it sleeps, in hours; 0 for never (D56).
     static let sleepAfterHours = "sleepAfterHours"
+    /// How many helpers can work at once; 0 for none (D57).
+    static let helpers = "helpers"
     /// Where earlier quick sessions worked has been worked out (D55).
     static let hasLookedBack = "hasLookedBack"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
             defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
-            holdSpaceToTalk: true, sleepAfterHours: 3.0,
+            holdSpaceToTalk: true, sleepAfterHours: 3.0, helpers: 3,
         ])
     }
 }

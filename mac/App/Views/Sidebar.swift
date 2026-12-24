@@ -161,13 +161,19 @@ private struct SessionRow: View {
             } else {
                 StatusDot(session?.status.display ?? .idle).frame(width: 16)
             }
+            if idea.helperOf != nil {
+                Image(systemName: "arrow.turn.down.right").font(.system(size: 9)).foregroundStyle(.secondary)
+            }
             Text(idea.title).lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.leading, Spacing.l)
-        .help([idea.title, session?.note].compactMap(\.self).joined(separator: ": "))
+        .help([idea.title, caller.map { String(localized: "helper for “\($0)”") }, session?.note].compactMap(\.self).joined(separator: ": "))
         .contextMenu { SessionActions(idea: idea) }
     }
+
+    /// The session this one helps.
+    private var caller: String? { idea.helperOf.flatMap(library.idea)?.title }
 }
 
 /// The sessions waiting for you, from every project, the longest wait first. It keeps to the bottom of

@@ -2,11 +2,17 @@ import Foundation
 import HarmonicCore
 
 /// What the `crew` command in a session's terminal asks the app to do (D31): list, start and
-/// organize sessions. There's no command to close, keep or type into a session.
+/// organize sessions. There's no command to keep or type into a session, and a session can only close the
+/// helpers it started itself (D57).
 public enum ControlCommand: Equatable, Sendable {
     case sessions
     case projects
     case new(NewSession)
+    /// A session that does a piece of the caller's work, and answers it (D57).
+    case helper(NewSession)
+    /// The caller waits for a helper: has it answered?
+    case helperResult(session: String)
+    case close(session: String)
     case pin(session: String, on: Bool)
     case remoteControl(session: String, on: Bool)
     case addProject(path: String)
@@ -22,16 +28,19 @@ public enum ControlCommand: Equatable, Sendable {
         public var remoteControl: Bool?
         /// Work in a copy of the project even when its folder is free (D42).
         public var copy = false
+        /// A helper that works in the folder of the session that asked, because it only reads.
+        public var here = false
 
         public init(
             task: String = "", project: ProjectChoice = .caller, agent: AgentKind? = nil, remoteControl: Bool? = nil,
-            copy: Bool = false
+            copy: Bool = false, here: Bool = false
         ) {
             self.task = task
             self.project = project
             self.agent = agent
             self.remoteControl = remoteControl
             self.copy = copy
+            self.here = here
         }
     }
 
@@ -57,6 +66,17 @@ public enum ControlCommand: Equatable, Sendable {
             return verb == "sessions" ? .sessions : .projects
         case "new":
             return .new(try parseNew(rest))
+        case "helper":
+            let helper = try parseNew(rest, isHelper: true)
+            guard !helper.task.isEmpty else { throw ControlError("A helper needs a task: crew helper \"TASK\"") }
+            return .helper(helper)
+        case "helper-result":
+            // Asked by the command itself while it waits, so it isn't in the usage.
+            guard rest.count == 1 else { throw ControlError(usage) }
+            return .helperResult(session: rest[0])
+        case "close":
+            guard rest.count == 1 else { throw ControlError("usage: crew close SESSION") }
+            return .close(session: rest[0])
         case "pin", "unpin":
             guard rest.count == 1 else { throw ControlError("usage: crew \(verb) SESSION") }
             return .pin(session: rest[0], on: verb == "pin")
@@ -79,7 +99,7 @@ public enum ControlCommand: Equatable, Sendable {
         }
     }
 
-    private static func parseNew(_ arguments: [String]) throws(ControlError) -> NewSession {
+    private static func parseNew(_ arguments: [String], isHelper: Bool = false) throws(ControlError) -> NewSession {
         var session = NewSession()
         var words: [String] = []
         var index = 0
@@ -99,17 +119,18 @@ public enum ControlCommand: Equatable, Sendable {
                 switch argument {
                 case "--": optionsEnded = true
                 case "--project", "-p": session.project = .named(try value(for: argument))
-                case "--quick": session.project = .none
-                case "--copy": session.copy = true
+                case "--here" where isHelper: session.here = true
+                case "--quick" where !isHelper: session.project = .none
+                case "--copy" where !isHelper: session.copy = true
                 case "--agent", "-a":
                     let name = try value(for: argument)
                     guard let agent = AgentKind(rawValue: name.lowercased()) else {
                         throw ControlError("Unknown agent “\(name)”: use claude, codex or deepseek.")
                     }
                     session.agent = agent
-                case "--remote-control": session.remoteControl = true
-                case "--no-remote-control": session.remoteControl = false
-                default: throw ControlError("Unknown option \(argument) for `crew new`.\n\n" + usage)
+                case "--remote-control" where !isHelper: session.remoteControl = true
+                case "--no-remote-control" where !isHelper: session.remoteControl = false
+                default: throw ControlError("Unknown option \(argument) for `crew \(isHelper ? "helper" : "new")`.\n\n" + usage)
                 }
             }
             index += 1
@@ -132,12 +153,18 @@ public enum ControlCommand: Equatable, Sendable {
               --copy                in its own copy of the project, even if its folder is free
               --agent NAME          claude, codex or deepseek (default: the app's setting)
               --no-remote-control   don't open it from the phone (Claude only; on by default)
+          crew helper [options] TASK          start a session for a piece of this session's work, wait for it,
+                                              and print its answer; run it in the background
+              --here                in this session's own folder, for work that changes no files
+              --project NAME, --agent claude|codex
+          crew close SESSION                  close a helper this session started
           crew pin SESSION                    pin it to the Pinned board
           crew unpin SESSION                  take it off the Pinned board
           crew remote-control SESSION on|off  open a Claude session from the phone, or stop
           crew add-project FOLDER             add a folder as a project
         SESSION is an ID from `crew sessions`, or `this` for this session.
-        Sessions can't be closed from here: close them in the app.
+        TASK can be `-`, to read it from standard input.
+        Other sessions can't be closed from here: close them in the app.
         """
 }
 

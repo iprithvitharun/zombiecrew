@@ -29,11 +29,16 @@ public struct LaunchOptions: Sendable {
     public var skipPermissions: Bool
     /// What Claude is told the app is called, so "start a session in <app>" makes sense to it.
     public var appName: String
+    /// How many helpers sessions may have at once; 0 when they may have none (D57).
+    public var helpers: Int
 
-    public init(remoteControl: Bool = true, skipPermissions: Bool = false, appName: String = AppPaths.appName) {
+    public init(
+        remoteControl: Bool = true, skipPermissions: Bool = false, appName: String = AppPaths.appName, helpers: Int = 0
+    ) {
         self.remoteControl = remoteControl
         self.skipPermissions = skipPermissions
         self.appName = appName
+        self.helpers = helpers
     }
 }
 
@@ -81,7 +86,7 @@ public enum AgentLauncher {
             // comes first so its optional name can never take the task.
             parts = ["claude"] + (options.remoteControl ? ["--remote-control"] : [])
             parts += ["--settings", paths.claudeSettings.path.shellQuoted]
-            parts += ["--append-system-prompt", controlPrompt(appName: options.appName).shellQuoted]
+            parts += ["--append-system-prompt", controlPrompt(for: idea, options: options).shellQuoted]
             if options.skipPermissions { parts.append("--dangerously-skip-permissions") }
             if let session = idea.sessionID, resume, !startsTask(idea, resume: resume) {
                 parts += ["--resume", session.shellQuoted]
@@ -111,9 +116,9 @@ public enum AgentLauncher {
     /// Tells Claude about the `crew` command, so "start three sessions to try X, Y and Z" works
     /// from any Claude session, including one opened on the phone (D31). Claude keeps the prompt a
     /// conversation began with, so conversations from before this keep theirs.
-    static func controlPrompt(appName: String) -> String {
+    static func controlPrompt(for idea: Idea, options: LaunchOptions) -> String {
         """
-        You are running in one session of \(appName), a Mac app that runs coding-agent sessions side by \
+        You are running in one session of \(options.appName), a Mac app that runs coding-agent sessions side by \
         side. A session works in its project's own folder; one started while another works there gets \
         its own copy (a git worktree or a clone). The `crew` command on your PATH controls the app. \
         When the user asks you to start, list or organize sessions, use it: `crew sessions` lists \
@@ -124,11 +129,66 @@ public enum AgentLauncher {
         the phone through Remote Control unless --no-remote-control is given; \
         `crew pin SESSION` and `crew unpin SESSION`; `crew remote-control SESSION on|off`; \
         `crew add-project FOLDER`. SESSION is an ID from `crew sessions`, or `this`. Run \
-        `crew help` for details. It can't close sessions or type into them: the user does that in \
-        the app. Don't use it unless the user asks for something it does. \
+        `crew help` for details. It can't type into sessions, or close any but your own helpers: the \
+        user does that in the app. Don't use it unless the user asks for something it does. \
+        \(idea.helperOf == nil && options.helpers > 0 ? helperPrompt(limit: options.helpers) : "")\
+        The user can stop a server you left running from the app. If one ends with exit code 143, that's \
+        why: don't ask about it, and don't start it again unless you need it. \
         When you finish a video, image, PDF, 3D model or page for the user to look at, end your reply with \
         its full path in backticks: they open it by Command-clicking the path in this terminal.
         """
+    }
+
+    /// The one thing Claude may do with `crew` without being asked (D57).
+    private static func helperPrompt(limit: Int) -> String {
+        """
+        One exception: you may start a helper by yourself. `crew helper "TASK"` opens a session the user can \
+        watch, waits until it's done and prints its answer; `crew helper - <<'END'` reads TASK from \
+        standard input. Always run it in the background (run_in_background) and carry on with your own \
+        work: you're told when it ends. Start one only for work that would take you more than about ten \
+        minutes and doesn't depend on what you do meanwhile, such as long research, a full test pass or a \
+        separate part of a build. For anything shorter do it yourself or use your own subagents. A helper \
+        knows nothing of this conversation, so put everything it needs in TASK. In a project it works in \
+        its own copy, from your last commit if it's a git repo: commit first if it needs your changes, or \
+        add --here if it will only read. If it changed files, its answer says where they are: check them, \
+        bring over what you want, then run `crew close SESSION` with its ID. At most \(limit) can work at once. \
+
+        """
+    }
+
+    /// Where a helper works, which decides what it may change.
+    public enum HelperPlace: Sendable {
+        /// Its own copy of the project: a branch in a git repo, or a plain copy.
+        case branch, copy
+        /// The folder of the session that asked.
+        case shared
+        /// The folder all sessions with no project share.
+        case workspace
+    }
+
+    /// Added to a helper's task. It has no way to ask, and only its last message goes back.
+    public static func helperTask(_ task: String, from caller: String, in place: HelperPlace) -> String {
+        var rules = [
+            "You are a helper: another session, “\(caller)”, gave you this task and gets only your last message.",
+            "Work on your own: don't ask questions, choose what's sensible and say what you assumed.",
+        ]
+        let folder =
+            switch place {
+            case .branch: "This folder is your own copy. Commit what you change on its branch; don't merge or push it."
+            case .copy: "This folder is your own copy, so change what you need in it and nothing outside it."
+            case .shared: "You share this folder with that session, so don't change files in it."
+            case .workspace: "Other sessions use this folder too, so put anything you make in a new folder in it."
+            }
+        rules.append(folder)
+        rules.append("Before you finish, stop anything you started that's still running.")
+        rules.append(
+            "End with one complete answer: what you did or found, the files you changed, and anything unfinished.")
+        return task + "\n\n(" + rules.joined(separator: " ") + ")"
+    }
+
+    /// A helper's task as the other session put it, without the rules.
+    public static func withoutHelperRules(_ prompt: String) -> String {
+        prompt.range(of: "\n\n(You are a helper: ").map { String(prompt[..<$0.lowerBound]) } ?? prompt
     }
 
     /// How Codex picks up where it left off. By its own thread ID once a turn has reported one. A

@@ -18,7 +18,7 @@ extension Library {
     /// Only a session with no project, in the folder they share, that you haven't placed yourself.
     private func canBeFiled(_ ideaID: UUID) -> Bool {
         guard let project = project(containing: ideaID), project.kind == .quick, let idea = idea(ideaID) else { return false }
-        return idea.isInPlace && idea.isPlacedByUser != true
+        return idea.isInPlace && idea.isPlacedByUser != true && idea.helperOf == nil
     }
 
     private func projectFolder(of work: HookEvent.Work) -> String? {
