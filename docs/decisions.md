@@ -698,3 +698,45 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Never in circles:** the same session isn't restarted twice for the same one within two minutes.
 - **Depends on** the wording of Claude's refusal. If it changes, sessions are refused as before and nothing else breaks.
 
+
+**D55 · A session with no project files itself** (25 Dec 2026)
+- **Decision:**
+  - A quick session that turns out to work in one folder is listed under that project, added to the sidebar if it's new. A notice says so, with Undo. If you're looking at it, it moves when you look away.
+  - "Works in" means at least 3 things done, 70% of them in one folder, and at least one file changed there; or 8 without a change. A folder is the project it's inside, else the nearest git repo, else a folder right under Documents, Desktop, Downloads or GitHub.
+  - Claude moves too, with its own `/cd`, when it already trusts the folder, no other session works there, and nothing is typed. Otherwise the session is only listed there.
+  - **Move to** in a session's menu puts it anywhere by hand, and then it stays. An empty project lists the sessions that worked in it, and a project's menu can reopen them.
+  - The first message starts a session in a folder that isn't in the sidebar yet, when it names the folder or its path.
+- **Why:** of Prithvi's 188 conversations, 66 worked in folders while listed under none, and at least five times they asked where a session was. On those 66 the rule files 53, half of them by the third message.
+- **Evidence:** the files that Claude's `PostToolUse` hook names, never the terminal (D16).
+- **Rejected:** guessing the project from the names of earlier sessions. On real first messages it was right twice and wrong 12 times.
+- **What it can't do:** Codex doesn't say which files it changes, so its sessions stay where they are.
+
+**D56 · Idle sessions sleep, and servers are listed** (25 Dec 2026)
+- **Decision:**
+  - A session idle for 3 hours stops its agent. Its tile says Asleep and what you last asked. A click or a key brings the conversation back. Settings has 1, 3 or 8 hours, or Never.
+  - It stays awake if it's pinned, has a question, a draft, a server or anything else running, waits for a usage limit, or is the one you have open.
+  - Sessions you haven't used for that long open asleep.
+  - What sessions left listening on a port shows on their tile, and all of it at the bottom of the sidebar with its memory, to open or stop. Servers of closed sessions are listed too.
+- **Why:** memory. A Claude session holds 130 to 370 MB for as long as it's open. One session's dev servers held 1.4 GB, 20 hours after anyone looked at them.
+- **How:** everything an agent starts inherits its session's ID in the environment, so `Servers` finds a server even after its agent has gone, and can't touch anything else on the Mac. A look takes about 10 ms. Stopping sends SIGTERM to the server and what only started it, then SIGKILL after 3 seconds.
+- **What it costs:** a sleeping session can't be opened from the phone. Pin it to keep it there.
+- **Rejected:** stopping servers automatically. Only the user knows whether one is still looked at.
+
+**D57 · Helpers** (25 Dec 2026, extends D31)
+- **Decision:**
+  - `crew helper TASK` starts a session for a piece of the caller's work, waits, and prints its last message. Then the helper closes, with Undo. Claude may use it without being asked, for long separate work only.
+  - In a project it works in its own copy, from the caller's last commit. If it changed files, it stays, asleep, and the answer says where they are. The caller brings them over and runs `crew close`, which only closes its own helpers.
+  - `--here` is for work that only reads. With no project, it shares `~/ZombieCrew`.
+  - At most 3 work at once (Settings: none, 1, 3 or 5), and a helper can't start helpers.
+  - Ask one something yourself, pin it, or have it open, and it doesn't close under you.
+- **How:** Claude runs the command in the background, which has no time limit, and hears when it ends. It asks the app every 3 seconds. The answer is `last_assistant_message` from the `Stop` hook. The caller's `Stop` lists the command, so its tile shows it's still waiting.
+- **Why:** agents opened sessions for each other nine times in a week, and nothing came back: the user carried the result over.
+- **Rejected:** typing the answer into the caller. It could land in the middle of the user's own typing.
+
+**D58 · Fresh start** (25 Dec 2026)
+- **Decision:** **Fresh Start** asks Claude for a handover note, then starts a new conversation that reads it, in the same session, with the same name. It's in the session's menu, and on the selected tile once Claude has compacted the conversation three times. Undo goes back to the old conversation.
+- **The note** is in `.zombiecrew/` in the project, listed in `.git/info/exclude`, so git doesn't see it and `.gitignore` isn't touched. The new conversation also gets the path of the whole old one, to search.
+- **It asks first** when something is running, because that stops, and when you've typed something, because that would be lost. If you carry on in the old conversation meanwhile, it stays.
+- **Why:** 8 of Prithvi's 36 open conversations had been compacted five times or more, one 34 times. Each time Claude keeps a summary of about 2% of it.
+- **How:** Claude restarts with the note as its task, rather than `/clear`. That frees its memory, and it learns what this version of the app can do.
+- **Rejected:** letting the new conversation start on the next steps by itself. It says where things stand, and you say go.

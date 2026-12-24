@@ -2,6 +2,36 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## Unreleased
+
+### Sessions file themselves
+
+- Start a quick session, and once it's clear which folder it works in, it moves under that project in the sidebar. The project is added if it wasn't there. Undo puts it back, and **Move to** in a session's menu puts it anywhere you like.
+- Name a folder in your first message and the session starts there, even if it isn't in the sidebar yet.
+- An empty project lists the sessions that worked in it, so you can pick up where you left off.
+
+### Idle sessions sleep
+
+- A session that has been idle for 3 hours sleeps, which frees its memory. Click it and the conversation carries on. Change the time in Settings, or pin a session to keep it awake.
+- While it sleeps, it can't be opened from your phone.
+
+### Servers you forgot about
+
+- Dev servers and anything else your sessions left running are listed at the bottom of the sidebar, with the memory they use. Open one, or stop it.
+
+### Helpers
+
+- Claude can start a helper for a long, separate piece of work. It opens as its own session, sends its answer back, and closes. If it changed files, it stays until they've been brought over.
+- Choose how many can work at once in Settings, or none.
+
+### Fresh start
+
+- Long conversations lose detail every time Claude shortens them. **Fresh Start** saves a handover note and carries on in a new conversation, in the same session. It's offered once a conversation has been shortened three times. Undo takes you back.
+
+### Also
+
+- Long pastes, such as dictation, show as what you said in search instead of "[Pasted text #1]".
+
 ## 0.2.5 · 24 Dec 2026
 
 ### Sessions don't stall any more

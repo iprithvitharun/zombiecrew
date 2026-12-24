@@ -35,6 +35,7 @@ All of them are built around code.
 | **Idea** | A tab inside a project. Each idea has its own copy of the project and its own agent session. One goal per idea ("Make the intro punchier", "Try a dark hero"). |
 | **Quick session** | A session with no project. The agent runs in its own empty folder (D26). |
 | **New session** | + or ⌘T: a prompt line in the grid. Its project is guessed from what you type, else the one in view (D28). Return on an empty line just opens the agent. |
+| **Helper** | A session another session started for a piece of its work. It reports back and closes (D57). |
 | **Pinned** | A board of the sessions you pinned, from any project, side by side (D26). |
 | **Agent** | The agent's own CLI (Claude Code, Codex, DeepSeek) running in a terminal. The main view is a grid of every idea's terminal; one can fill the window (D24, D49). ⌘-click a file it made to open it. |
 | **Status** | One plain line per idea, such as "Working", "Needs you", "Done · not on GitHub yet" or "Saved 2 min ago". Orange only when its agent asks you something (D48). |

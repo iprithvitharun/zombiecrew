@@ -192,6 +192,14 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [ ] Speak into search's microphone, and hold Space in a real Claude session (needs Prithvi's voice and the macOS prompt)
 - [ ] Live with it for a day at 15 or more sessions
 
+## Projects, memory, helpers, long conversations (D55–D58)
+- [x] Quick sessions file themselves under the project they work on (D55)
+- [x] Idle sessions sleep; servers are listed, with their memory, and can be stopped (D56)
+- [x] `crew helper`: a session that reports back and closes (D57)
+- [x] Fresh start from a handover note (D58)
+- [ ] A helper in its own copy with real Claude: tested with a stand-in, because Claude's trust question is the user's to answer
+- [ ] Live with it: are sessions filed right, and does Claude start helpers at the right moments?
+
 ## Checks before calling v1 done
 - [ ] Remote Control shows "<project> / <idea>" in claude.ai/code
 - [ ] Our hooks add to `~/.claude/settings.json` hooks rather than replacing them

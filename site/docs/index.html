@@ -40,10 +40,13 @@
     <a href="#watching">Watching the crew</a>
     <a href="#search">Search</a>
     <a href="#files">Opening files</a>
+    <a href="#memory">Sleep and servers</a>
+    <a href="#long">Long conversations</a>
     <a href="#remote">Remote Control</a>
     <a href="#closing">Closing and reopening</a>
     <a href="#voice">Talk to it</a>
     <a href="#command">The crew command</a>
+    <a href="#helpers">Helpers</a>
     <a href="#keys">Keyboard shortcuts</a>
     <a href="#updates">Updates and files</a>
   </nav>
@@ -65,7 +68,8 @@
       <ul>
         <li><kbd>⌘T</kbd> adds a session as a new tile, with a prompt line already focused. Type the task and press Return. Press Return on an empty line to open the agent and type to it directly; Esc cancels.</li>
         <li>The project comes from what you type: "fix the footer in meal-planner" goes to meal-planner. A chip on the line shows the guess; click it only if it's wrong. Otherwise the session goes to the project you're looking at.</li>
-        <li><kbd>⌘N</kbd> starts a session with no project. It works in <code>~/ZombieCrew</code>, like a new terminal tab.</li>
+        <li>Name a folder that isn't in the sidebar yet, or paste its path, and it's added.</li>
+        <li><kbd>⌘N</kbd> starts a session with no project. It works in <code>~/ZombieCrew</code>, like a new terminal tab. Once it's clear which folder it works in, it moves under that project by itself, with Undo. To place one yourself, choose <strong>Move to</strong> from its menu.</li>
         <li>The agent is your Default agent from Settings. Press <kbd>⌃1</kbd>, <kbd>⌃2</kbd> or <kbd>⌃3</kbd> on the prompt line to pick another for one session.</li>
         <li>Quit and reopen whenever you like: every agent picks up its own conversation where it left off.</li>
       </ul>
@@ -129,6 +133,27 @@
       <p><kbd>⌘</kbd>-click a file's path in a terminal to open it in its own app. Web pages open in your browser. An app or a script is only shown in Finder.</p>
     </section>
 
+    <section id="memory">
+      <h2>Sleep and servers</h2>
+      <p>A session that has been idle for 3 hours sleeps: its agent stops, which frees its memory. The tile stays, and says what you last asked. Click it or press a key, and the conversation carries on.</p>
+      <ul>
+        <li>Change the time in Settings, or choose <strong>Put Idle Sessions to Sleep</strong> from the Session menu to do it now.</li>
+        <li>A session stays awake while it's pinned, has a question or a draft, or has something running.</li>
+        <li>A sleeping session can't be opened from your phone. Pin the ones you want there.</li>
+      </ul>
+      <p>Servers your sessions started are listed at the bottom of the sidebar, with the memory they use, even after their session is closed. Open one in your browser, or stop it. A session with a server also shows its port in its header.</p>
+    </section>
+
+    <section id="long">
+      <h2>Long conversations</h2>
+      <p>When a conversation gets too long, Claude shortens it to a summary, and forgets detail each time. <strong>Fresh Start</strong>, in the session's menu, has Claude write a handover note and carries on in a new conversation, in the same session. Once a conversation has been shortened three times, it's offered in the session's header too.</p>
+      <ul>
+        <li>The note is kept in <code>.zombiecrew</code> in the project's folder, where git doesn't see it.</li>
+        <li>A server or task the session has running stops. The new conversation can start it again from the note. ZombieCrew asks you first.</li>
+        <li>Undo goes back to the old conversation.</li>
+      </ul>
+    </section>
+
     <section id="remote">
       <h2>Remote Control</h2>
       <p>Each Claude session can be opened from the Claude app on your phone, so you can carry on the same conversation away from your desk.</p>
@@ -167,12 +192,24 @@
 <span class="p">$</span> crew new --copy "TASK"      <span class="dim"># in its own copy, even if the folder is free</span>
 <span class="p">$</span> crew new --project NAME "TASK"
 <span class="p">$</span> crew new --quick --agent codex "TASK"
+<span class="p">$</span> crew helper "TASK"          <span class="dim"># a session that reports back and closes</span>
+<span class="p">$</span> crew close SESSION          <span class="dim"># a helper this session started</span>
 <span class="p">$</span> crew pin SESSION            <span class="dim"># and unpin</span>
 <span class="p">$</span> crew remote-control SESSION on|off
 <span class="p">$</span> crew add-project FOLDER</code></pre>
       </div>
-      <p>There's no command to close or keep a session, type into one, remove a project or change Settings: those stay with you. ZombieCrew starts at most five sessions a minute this way, and a session started by an agent never takes your keyboard.</p>
+      <p>There's no command to close any other session, keep one, type into one, remove a project or change Settings: those stay with you. ZombieCrew starts at most five sessions a minute this way, and a session started by an agent never takes your keyboard.</p>
       <p class="tip">Claude is told about the command when a session starts. Codex and DeepSeek can use it too, when you ask them to. The old name, <code>harmonic</code>, still works.</p>
+    </section>
+
+    <section id="helpers">
+      <h2>Helpers</h2>
+      <p>For a long, separate piece of work, such as research or a full test pass, Claude can start a helper by itself. It opens as a session you can watch, and says whose helper it is. When it's done, its answer goes back to the session that asked and it closes, with Undo.</p>
+      <ul>
+        <li>In a project, a helper works in its own copy. If it changed files there, it stays, asleep, until the other session has brought them over.</li>
+        <li>Ask a helper something yourself, or pin it, and it stays open: it's your session now.</li>
+        <li>Three can work at once. Change that in Settings, or choose None. Each one uses your plan like any session.</li>
+      </ul>
     </section>
 
     <section id="keys">
