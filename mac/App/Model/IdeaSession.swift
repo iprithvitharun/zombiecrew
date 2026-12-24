@@ -25,6 +25,12 @@ final class IdeaSession {
     @ObservationIgnored private var conversations: Set<String> = []
     /// What the agent left running at the end of its turn, which a restart would stop.
     @ObservationIgnored var leftRunning = 0
+    /// The folders its agent has worked in since the app opened, while it has no project (D55).
+    @ObservationIgnored var tally = WorkTally()
+    /// Claude was asked to move to its project's folder in this run. Once is enough.
+    @ObservationIgnored var hasTriedToSettle = false
+    /// Where the agent works, for files it names by a short path.
+    @ObservationIgnored var folder = URL.homeDirectory
     /// The agent has been started at least once since the app opened.
     @ObservationIgnored private(set) var hasRun = false
     @ObservationIgnored let terminal = AgentTerminal()
@@ -113,6 +119,13 @@ final class IdeaSession {
         return .sent
     }
 
+    /// Moves Claude to another folder with its own `/cd`, which keeps the conversation (D55).
+    func typeMove(to folder: String) {
+        guard isBetweenTurns else { return }
+        // Marked as pasted, like `answer`, so no list of folders opens and takes the Return.
+        terminal.type("\u{1B}[200~/cd \(folder)\u{1B}[201~\r")
+    }
+
     /// Stops the agent; once it has exited, `then` starts it again, keeping the status it had.
     func restart(then: @escaping () -> Void) {
         afterStop = then
@@ -158,8 +171,10 @@ final class IdeaSession {
         }
         terminal.onExit = { [weak self] code in self?.exited(code) }
         terminal.onFailure = { [weak self] message in self?.exited(nil, failure: message) }
-        terminal.onOpenLink = { link in
-            guard let file = LinkedFile(link, folder: folder) else { return false }
+        self.folder = folder
+        hasTriedToSettle = false
+        terminal.onOpenLink = { [weak self] link in
+            guard let folder = self?.folder, let file = LinkedFile(link, folder: folder) else { return false }
             if file.opens {
                 NSWorkspace.shared.open(file.url)
             } else {

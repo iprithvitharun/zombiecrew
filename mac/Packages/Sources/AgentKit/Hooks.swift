@@ -46,10 +46,24 @@ public struct HookEvent: Equatable, Sendable {
     /// How many things Claude leaves running or scheduled as its turn ends, such as a dev server. They'd
     /// stop with it. Nil when the event doesn't say.
     public let leftRunning: Int?
+    /// A file the agent changed, or the folder its command went to (D55).
+    public let work: Work?
+    /// The folder the agent is in as it says this.
+    public let folder: String?
+
+    public struct Work: Equatable, Sendable {
+        public let path: String
+        public let isEdit: Bool
+
+        public init(path: String, isEdit: Bool) {
+            self.path = path
+            self.isEdit = isEdit
+        }
+    }
 
     public init(
         ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
-        leftRunning: Int? = nil
+        leftRunning: Int? = nil, work: Work? = nil, folder: String? = nil
     ) {
         self.ideaID = ideaID
         self.kind = kind
@@ -57,6 +71,8 @@ public struct HookEvent: Equatable, Sendable {
         self.sessionID = sessionID
         self.transcriptPath = transcriptPath
         self.leftRunning = leftRunning
+        self.work = work
+        self.folder = folder
     }
 
     /// Reads one event file from the inbox (`<idea>.<event>.<unique>.json`) and deletes it.
@@ -119,7 +135,23 @@ public struct HookEvent: Equatable, Sendable {
                 ideaID: ideaID, kind: $0, prompt: prompt?.isEmpty == false ? prompt : nil,
                 sessionID: sessionID?.isEmpty == false ? sessionID : nil,
                 transcriptPath: transcript?.isEmpty == false ? transcript : nil,
-                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil)
+                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil,
+                work: fields[1] == "tool" && payload["error"] == nil
+                    ? work(tool: payload["tool_name"] as? String, input: payload["tool_input"] as? [String: Any]) : nil,
+                folder: payload["cwd"] as? String)
+        }
+    }
+
+    /// Where a tool Claude used did its work, if it says so.
+    static func work(tool: String?, input: [String: Any]?) -> Work? {
+        switch tool {
+        case "Edit", "MultiEdit", "Write", "NotebookEdit":
+            guard let path = (input?["file_path"] ?? input?["notebook_path"]) as? String, path.hasPrefix("/") else { return nil }
+            return Work(path: path, isEdit: true)
+        case "Bash":
+            return (input?["command"] as? String).flatMap { WorkFolder.destination(of: $0) }
+                .map { Work(path: $0, isEdit: false) }
+        default: return nil
         }
     }
 

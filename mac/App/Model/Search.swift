@@ -146,7 +146,7 @@ final class Search {
     private func past(in library: Library) -> [(item: Item, date: Date)] {
         let elsewhere = conversations.filter { !$0.isRunningElsewhere }.map { (Item.conversation($0), $0.lastUsed) }
         let closed = library.reopenable.compactMap { closed in
-            library.projects.first { $0.id == closed.projectID }.map { (Item.closed(closed, $0), closed.closedAt) }
+            library.home(of: closed).map { (Item.closed(closed, $0), closed.closedAt) }
         }
         return (closed + elsewhere).sorted { $0.1 > $1.1 }.map { (item: $0.0, date: $0.1) }
     }
@@ -215,9 +215,7 @@ final class Search {
     }
 
     private func closedItems(in library: Library) -> [Item] {
-        library.reopenable.compactMap { closed in
-            library.projects.first { $0.id == closed.projectID }.map { .closed(closed, $0) }
-        }
+        library.reopenable.compactMap { closed in library.home(of: closed).map { .closed(closed, $0) } }
     }
 
     private func score(_ item: Item) -> Int? {

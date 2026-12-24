@@ -125,6 +125,12 @@ private struct ProjectRow: View {
         .onHover { isHovering = $0 }
         .contextMenu {
             Button("New Session") { startSession() }
+            let closed = library.closedSessions(of: project).prefix(10)
+            if !closed.isEmpty {
+                Menu("Reopen") {
+                    ForEach(closed) { one in Button(one.idea.title) { library.reopen(one) } }
+                }
+            }
             if project.kind != .quick {
                 Button("Show in Finder") {
                     NSWorkspace.shared.selectFile(project.path, inFileViewerRootedAtPath: "")

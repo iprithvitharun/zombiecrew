@@ -164,6 +164,17 @@ public actor ClaudeConversationIndex {
         return files
     }
 
+    /// Whether Claude keeps this conversation under `folder`, so it can be resumed there. `/cd` moves it (D55).
+    public func isFiled(_ id: String, under folder: String) -> Bool {
+        transcriptFiles()[id].map { Self.isFiled($0, under: folder) } ?? false
+    }
+
+    /// Where each of these conversations did its work, in the order it happened.
+    public nonisolated func work(of ids: Set<String>) async -> [String: [HookEvent.Work]] {
+        let files = await transcriptFiles().filter { ids.contains($0.key) }
+        return files.mapValues { ClaudeTranscript.work(in: $0) }
+    }
+
     /// What Claude calls each of these conversations, for the ones that have a name.
     public func names(of ids: Set<String>) -> [String: SessionName] {
         transcriptFiles().filter { ids.contains($0.key) }.compactMapValues(name(of:))
@@ -186,7 +197,7 @@ public actor ClaudeConversationIndex {
     /// Claude files a conversation in a folder named after where it started, every character but
     /// letters and digits turned into `-`. Compared on letters and digits only, so any other spelling
     /// Claude might use still matches.
-    static func isFiled(_ transcript: URL, under folder: String) -> Bool {
+    public static func isFiled(_ transcript: URL, under folder: String) -> Bool {
         let filed = transcript.deletingLastPathComponent().lastPathComponent
         let letters = { (text: String) in text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) } }
         return String(String.UnicodeScalarView(letters(filed))) == String(String.UnicodeScalarView(letters(folder)))

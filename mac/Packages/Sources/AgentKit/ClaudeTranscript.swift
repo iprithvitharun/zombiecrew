@@ -39,6 +39,32 @@ public enum ClaudeTranscript {
         read(file, from: offset, find: lastRemoteControl)
     }
 
+    /// Every file Claude changed and folder its commands went to in a conversation, for sessions from before
+    /// the app kept count (D55). A transcript can be hundreds of megabytes: only lines with a tool are parsed.
+    public static func work(in file: URL) -> [HookEvent.Work] {
+        guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return [] }
+        let marker = Data(#""tool_use""#.utf8)
+        var found: [HookEvent.Work] = []
+        var start = data.startIndex
+        while let hit = data.range(of: marker, in: start..<data.endIndex) {
+            let begin = data[start..<hit.lowerBound].lastIndex(of: newline).map { $0 + 1 } ?? start
+            let end = data[hit.upperBound...].firstIndex(of: newline) ?? data.endIndex
+            start = end
+            autoreleasepool {
+                guard let record = try? JSONSerialization.jsonObject(with: data[begin..<end]) as? [String: Any],
+                    record["type"] as? String == "assistant",
+                    let content = (record["message"] as? [String: Any])?["content"] as? [[String: Any]]
+                else { return }
+                for tool in content where tool["type"] as? String == "tool_use" {
+                    if let work = HookEvent.work(tool: tool["name"] as? String, input: tool["input"] as? [String: Any]) {
+                        found.append(work)
+                    }
+                }
+            }
+        }
+        return found
+    }
+
     /// The session's name anywhere in `data`, such as the end of a transcript (D42).
     static func lastName(in data: Data) -> SessionName? {
         let data = Data(data)  // Indices from zero.

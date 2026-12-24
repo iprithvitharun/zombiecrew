@@ -1,8 +1,8 @@
 import Foundation
 
 /// Guesses which project a new session is about from what the user types into Harmonic's own
-/// task line. It never sees terminal text (D16). The guess shows on the draft as the user types
-/// and is fixed when they press Return; a session never moves to another project afterwards (D28).
+/// task line. It never sees terminal text (D16). The guess shows on the draft as the user types.
+/// A session that starts with no project is filed later, by where its work turns out to be (D55).
 public enum ProjectMatcher {
     /// The project named in `text`, else `preferred` (the project in view), else nil: no project.
     public static func destination(for text: String, in projects: [Project], preferred: Project?) -> Project? {
@@ -15,6 +15,7 @@ public enum ProjectMatcher {
         let haystack = " \(normalized(text)) "
         var best: (project: Project, length: Int)?
         for project in projects where project.kind != .quick {
+            if path(of: project.path, isIn: text) { return project }
             let names = [project.name, URL(filePath: project.path).lastPathComponent].map(normalized)
             guard let length = names.filter({ mentions($0, in: haystack) }).map(\.count).max()
             else { continue }
@@ -25,6 +26,18 @@ public enum ProjectMatcher {
             if wins { best = (project, length) }
         }
         return best?.project
+    }
+
+    /// Whether the text gives a folder's full path, as in "fix the header in ~/Documents/site".
+    public static func path(of folder: String, isIn text: String, home: String = NSHomeDirectory()) -> Bool {
+        let short = folder.hasPrefix(home + "/") ? "~" + folder.dropFirst(home.count) : folder
+        return [folder, short].contains { name in
+            text.ranges(of: name).contains { range in
+                guard range.upperBound < text.endIndex else { return true }
+                let next = text[range.upperBound]
+                return !(next.isLetter || next.isNumber || next == "-" || next == "_")
+            }
+        }
     }
 
     /// A name of two or more words counts anywhere. A one-word name is often an ordinary word too

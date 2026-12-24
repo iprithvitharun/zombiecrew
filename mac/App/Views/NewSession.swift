@@ -256,13 +256,18 @@ struct DraftTile: View {
 struct EmptyProjectView: View {
     @Environment(Library.self) private var library
     let project: Project
+    private static let shownEarlier = 5
 
     var body: some View {
         // Sized exactly, as the grid sizes its tiles: left to size itself, the tile grew past the window.
-        GeometryReader { proxy in
-            if library.draft != nil {
-                DraftTile(aloneIntro: intro).frame(width: proxy.size.width, height: proxy.size.height)
+        VStack(spacing: Spacing.s) {
+            GeometryReader { proxy in
+                if library.draft != nil {
+                    DraftTile(aloneIntro: intro).frame(width: proxy.size.width, height: proxy.size.height)
+                }
             }
+            let earlier = Array(library.closedSessions(of: project).prefix(Self.shownEarlier))
+            if !earlier.isEmpty { EarlierSessions(sessions: earlier) }
         }
         .padding(Spacing.s)
         .onAppear { if library.draft == nil { library.newSession() } }
@@ -278,5 +283,47 @@ struct EmptyProjectView: View {
                 localized:
                     "A session works in \(project.name) itself. Start another while it's open and that one gets its own copy, to try ideas side by side."
             )
+    }
+}
+
+/// What you did in a project before, to carry on with (D55): its last closed sessions.
+private struct EarlierSessions: View {
+    @Environment(Library.self) private var library
+    let sessions: [ClosedIdea]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Pick up where you left off")
+                .textStyle(.label)
+                .padding(.horizontal, Spacing.s)
+                .padding(.bottom, Spacing.xs)
+            ForEach(sessions) { EarlierSession(closed: $0) }
+        }
+        .padding(Spacing.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct EarlierSession: View {
+    @Environment(Library.self) private var library
+    @State private var isHovering = false
+    let closed: ClosedIdea
+
+    var body: some View {
+        Button { library.reopen(closed) } label: {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "arrow.uturn.backward").foregroundStyle(.secondary)
+                Text(closed.idea.title).textStyle(.body).lineLimit(1)
+                Spacer(minLength: Spacing.s)
+                Text(closed.closedAt.ago).textStyle(.detail)
+            }
+            .padding(.horizontal, Spacing.s)
+            .padding(.vertical, Spacing.xs)
+            .background { if isHovering { Shapes.small.fill(.primary.opacity(0.06)) } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help("Reopen “\(closed.idea.title)” with its conversation")
     }
 }

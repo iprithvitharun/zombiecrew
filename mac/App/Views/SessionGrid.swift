@@ -228,6 +228,14 @@ struct SessionActions: View {
                 library.toggleRemoteControl(idea)
             }
         }
+        let destinations = library.destinations(for: idea)
+        if !destinations.isEmpty {
+            Menu("Move to") {
+                ForEach(destinations) { project in
+                    Button(project.name) { library.move(idea, to: project) }
+                }
+            }
+        }
         // Only a copy has an original to keep it over (D42).
         if library.project(containing: idea.id)?.kind != .quick, !idea.isInPlace {
             Button("Keep This One") { library.keep(idea) }

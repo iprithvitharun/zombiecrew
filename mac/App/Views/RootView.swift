@@ -181,6 +181,8 @@ struct NoticeCard: View {
             .transition(.opacity)
             .task(id: notice.id) {
                 guard notice.choice == nil else { return }
+                // It waits for you to be here: sessions are often filed while you're in another app.
+                while !NSApp.isActive, !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
                 try? await Task.sleep(for: .seconds(8))
                 // Cancelled when another message takes its place, which has its own time.
                 guard !Task.isCancelled else { return }

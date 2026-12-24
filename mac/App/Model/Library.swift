@@ -54,8 +54,15 @@ enum Layout: String, CaseIterable {
 final class Library {
     private(set) var projects: [Project] = []
     var scope: Scope? {
-        didSet { rememberView() }
+        didSet {
+            if scope != oldValue { lingering = [:] }
+            rememberView()
+        }
     }
+    /// Sessions that were filed under another project while you were looking at them (D55): each keeps its
+    /// place in the grid until you go somewhere else.
+    var lingering: [UUID: Int] = [:]
+    @ObservationIgnored var beingFiled: Set<UUID> = []
     private var selectedIdeaIDs: [Scope: UUID] = [:]
     private(set) var sessions: [UUID: IdeaSession] = [:]
     private(set) var agents: [AgentInstall] = []
@@ -137,7 +144,13 @@ final class Library {
         notifier.onOpen = { [weak self] in self?.showSession($0) }
         notifier.onAnswer = { [weak self] in self?.answer($0, with: $1, to: $2) }
         Task { await detectAgents() }
-        Task { await takeClaudeNames() }
+        Task {
+            await takeClaudeNames()
+            await lookBack()
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.settleWaiting() } }
         Task { for project in projects { await Copies.prune(project) } }
     }
 
@@ -154,9 +167,18 @@ final class Library {
         case .pinned: pinnedIdeas
         // Oldest first across projects, so a new session stays where its line was typed, at the end.
         case .all: projects.flatMap(\.ideas).sorted { $0.createdAt < $1.createdAt }
-        case .project: selectedProject?.ideas ?? []
+        case .project: withLingering(selectedProject?.ideas ?? [])
         case nil: []
         }
+    }
+
+    private func withLingering(_ ideas: [Idea]) -> [Idea] {
+        var ideas = ideas
+        for (id, place) in lingering.sorted(by: { $0.value < $1.value }) {
+            guard !ideas.contains(where: { $0.id == id }), let idea = idea(id) else { continue }
+            ideas.insert(idea, at: min(place, ideas.count))
+        }
+        return ideas
     }
 
     /// Pinned ideas from any project, in the order they were pinned.
@@ -183,6 +205,7 @@ final class Library {
         guard let project = project(containing: idea.id) else { return }
         switch scope {
         case .pinned, .all: break
+        case .project where ideasInScope.contains { $0.id == idea.id }: break
         case .project, nil: scope = .project(project.id)
         }
         // Looking at a finished session, or moving on from one, is having seen it.
@@ -311,15 +334,28 @@ final class Library {
         }
         let hue = ProjectHue.forNewProject(at: projects.count).rawValue
         let project = await ProjectInspector.project(at: url, hue: hue)
+        // Two sessions can be filed under the same new project at once.
+        if let existing = projects.first(where: { $0.path == url.path }) {
+            if showing { scope = .project(existing.id) }
+            return existing
+        }
         projects.append(project)
         if showing { scope = .project(project.id) }
         scheduleSave()
         return project
     }
 
-    /// Takes a project out of Harmonic. Its folder and its ideas' copies stay on disk.
+    /// Takes a project out of the app. Its folder and its ideas' copies stay on disk, and sessions that
+    /// worked in a real folder can be reopened, which brings it back.
     func remove(_ project: Project) {
-        for idea in project.ideas { sessions.removeValue(forKey: idea.id)?.close() }
+        for idea in project.ideas {
+            let idea = current(idea)
+            sessions.removeValue(forKey: idea.id)?.close()
+            guard idea.isInPlace else { continue }
+            var closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
+            if closed.idea.workFolder == nil { closed.idea.workFolder = project.path }
+            remember(closed)
+        }
         projects.removeAll { $0.id == project.id }
         if scope == .project(project.id) { scope = projects.first.map { .project($0.id) } }
         scheduleSave()
@@ -354,7 +390,9 @@ final class Library {
     /// Where a draft will start: the project it names or the one in view, or the one picked; nil for none.
     func destination(of draft: SessionDraft) -> Project? {
         switch draft.pick {
-        case .guess: ProjectMatcher.destination(for: draft.text, in: openProjects, preferred: projectInView)
+        case .guess:
+            ProjectMatcher.named(in: draft.text, projects: openProjects, preferred: projectInView)
+                ?? ProjectMatcher.named(in: draft.text, projects: pastProjects, preferred: nil) ?? projectInView
         case .project(let id): openProjects.first { $0.id == id }
         case .none: nil
         }
@@ -381,13 +419,22 @@ final class Library {
             return
         }
         let task = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let destination = destination(of: draft)
         self.draft = nil
-        startIdea(task, agent: agent, in: destination(of: draft), askedForCopy: draft.inCopy)
+        guard let destination, !projects.contains(where: { $0.id == destination.id }) else {
+            startIdea(task, agent: agent, in: destination, askedForCopy: draft.inCopy)
+            return
+        }
+        // It named a project that isn't in the sidebar yet.
+        Task {
+            let project = await open(URL(filePath: destination.path), showing: false)
+            startIdea(task, agent: agent, in: project, askedForCopy: draft.inCopy)
+        }
     }
 
     func cancelDraft() { draft = nil }
 
-    private func makeQuickProject() -> Project {
+    func makeQuickProject() -> Project {
         if let quickProject { return quickProject }
         let quick = Project(
             name: String(localized: "Quick Sessions"), path: paths.quickSessions.path, kind: .quick,
@@ -408,15 +455,15 @@ final class Library {
         return askedForCopy || occupant(of: project) != nil
     }
 
-    /// The session already working in a project's own folder or a folder inside it, if any. The home
-    /// folder has none: sessions with no project share it, like terminal tabs.
-    func occupant(of project: Project) -> Idea? {
+    /// The session already working in a project's own folder or a folder inside it, if any, wherever it's
+    /// listed (D55). The home folder has none: sessions with no project share it, like terminal tabs.
+    func occupant(of project: Project, except ideaID: UUID? = nil) -> Idea? {
         guard project.kind != .quick else { return nil }
         let root = Copies.canonical(project.path)
-        return project.ideas.first { idea in
-            guard idea.isInPlace else { return false }
-            let folder = Copies.canonical(idea.copyPath)
-            return folder == root || folder.hasPrefix(root + "/")
+        return projects.lazy.flatMap(\.ideas).first { idea in
+            guard idea.isInPlace, idea.id != ideaID else { return false }
+            return [idea.copyPath, idea.workFolder].compactMap(\.self)
+                .contains { WorkFolder.contains(root, Copies.canonical($0)) }
         }
     }
 
@@ -431,7 +478,7 @@ final class Library {
     ) -> Idea {
         // Decided and recorded in one go on the main actor, so two quick starts can't both take the folder.
         let copies = usesCopy(in: project, agent: agent, askedForCopy: askedForCopy)
-        let occupant = project.flatMap(occupant(of:))
+        let occupant = project.flatMap { occupant(of: $0) }
         let project = project ?? makeQuickProject()
         let title = task.isEmpty ? IdeaNamer.blankTitle : IdeaNamer.quickTitle(for: task)
         var made: Idea
@@ -568,6 +615,27 @@ final class Library {
 
     /// Puts a closed session back where it was, with its files and its conversation (D39).
     func reopen(_ closed: ClosedIdea) {
+        // Where it worked may not be a project yet, or not any more (D55).
+        if let home = home(of: closed), home.id != closed.projectID, closed.idea.isInPlace {
+            guard FileManager.default.fileExists(atPath: closed.idea.copyPath) else {
+                notice = Notice(message: Copies.Failure.folderGone(closed.idea.copyPath).localizedDescription)
+                return
+            }
+            Task {
+                let project =
+                    FileManager.default.fileExists(atPath: home.path)
+                    ? await open(URL(filePath: home.path), showing: false) : makeQuickProject()
+                var moved = closed
+                moved.projectID = project.id
+                remember(moved)
+                reopenInPlace(moved)
+            }
+            return
+        }
+        reopenInPlace(closed)
+    }
+
+    private func reopenInPlace(_ closed: ClosedIdea) {
         guard let project = projects.first(where: { $0.id == closed.projectID }) else {
             notice = Notice(
                 message: String(
@@ -585,7 +653,7 @@ final class Library {
             return
         }
         // A session that worked in place comes back there, so not while another session works in that folder (D42).
-        if closed.idea.isInPlace, let occupant = occupant(of: project) {
+        if closed.idea.isInPlace, WorkFolder.contains(project.path, closed.idea.copyPath), let occupant = occupant(of: project) {
             notice = Notice(
                 message: String(
                     localized:
@@ -695,10 +763,8 @@ final class Library {
         }
     }
 
-    /// Closed sessions whose project is still here, newest first.
-    var reopenable: [ClosedIdea] {
-        closedIdeas.filter { closed in projects.contains { $0.id == closed.projectID } }
-    }
+    /// Closed sessions whose project is still here, or can be added again, newest first.
+    var reopenable: [ClosedIdea] { closedIdeas.filter { home(of: $0) != nil } }
 
     private func remember(_ closed: ClosedIdea) {
         closedIdeas.removeAll { $0.id == closed.id }
@@ -773,8 +839,9 @@ final class Library {
 
     /// Shows a notice with Undo and puts the same undo in Edit › Undo (⌘Z), so it outlasts the notice.
     /// Whichever is used first runs it; the other is withdrawn.
-    private func offerUndo(_ message: String, named action: String, _ undo: @escaping () throws -> Void) {
-        let manager = NSApp.mainWindow?.undoManager
+    func offerUndo(_ message: String, named action: String, _ undo: @escaping () throws -> Void) {
+        // Not `mainWindow`: there is none while you're in another app, which is when sessions are often filed.
+        let manager = Self.window?.undoManager
         let token = UndoToken()
         let run = { [weak self] in
             do {
@@ -984,7 +1051,10 @@ final class Library {
         session.onStatusChange = { [weak self] in self?.statusChanged(session) }
         session.onRequestChange = { [weak self] in self?.requestChanged(session) }
         session.onConversationCleared = { [weak self] in self?.conversationCleared(idea.id) }
-        session.onClear = { [weak self] in self?.switchIfWaiting(idea.id) }
+        session.onClear = { [weak self] in
+            self?.switchIfWaiting(idea.id)
+            self?.settleIn(idea.id)
+        }
         session.onClaudeSubmit = { [weak self] in self?.followName(idea.id) }
         sessions[idea.id] = session
         return session
@@ -1009,7 +1079,11 @@ final class Library {
         if session.status != .idle { updateIdea(session.ideaID) { $0.lastActiveAt = .now } }
         if session.status == .working, NSApp.isActive { notifier.askPermission() }
         // Claude has its title by the end of the first turn, however long it took to write.
-        if session.status != .working { followName(session.ideaID, after: [.zero]) }
+        if session.status != .working {
+            followName(session.ideaID, after: [.zero])
+            fileIfReady(session.ideaID)
+            settleIn(session.ideaID)
+        }
         switchIfWaiting(session.ideaID)
     }
 
@@ -1049,9 +1123,13 @@ final class Library {
     /// Brings the app and one session to the front, from a notification.
     private func showSession(_ ideaID: UUID) {
         NSApp.activate()
-        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
+        Self.window?.makeKeyAndOrderFront(nil)
         guard let idea = projects.flatMap(\.ideas).first(where: { $0.id == ideaID }) else { return }
         go(to: idea)
+    }
+
+    private static var window: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
     }
 
     // MARK: Hooks
@@ -1070,7 +1148,10 @@ final class Library {
                     guard let event = HookEvent.take(file) else { continue }
                     self?.sessions[event.ideaID]?.handle(event.kind)
                     if let count = event.leftRunning { self?.sessions[event.ideaID]?.leftRunning = count }
-                    if let path = event.transcriptPath { self?.watchTranscript(URL(filePath: path), of: event.ideaID) }
+                    if let work = event.work { self?.noticeWork(work, in: event.ideaID) }
+                    if let path = event.transcriptPath {
+                        self?.watchTranscript(URL(filePath: path), of: event.ideaID, in: event.folder)
+                    }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }
                     if case .named(let title) = event.kind {
@@ -1129,9 +1210,10 @@ final class Library {
 
     /// A new or resumed session names its transcript: read all of it once, for a name given while the
     /// app wasn't watching.
-    private func watchTranscript(_ file: URL, of ideaID: UUID) {
+    private func watchTranscript(_ file: URL, of ideaID: UUID, in folder: String?) {
         guard transcripts[ideaID]?.file != file else { return }
         transcripts[ideaID] = (file, 0)
+        if let folder { followFolder(folder, transcript: file, of: ideaID) }
         followName(ideaID, after: [.zero])
     }
 
@@ -1290,12 +1372,12 @@ final class Library {
         projects.first { $0.ideas.contains { $0.id == ideaID } }
     }
 
-    private func update(_ projectID: UUID, _ change: (inout Project) -> Void) {
+    func update(_ projectID: UUID, _ change: (inout Project) -> Void) {
         guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
         change(&projects[index])
     }
 
-    private func updateIdea(_ ideaID: UUID, _ change: (inout Idea) -> Void) {
+    func updateIdea(_ ideaID: UUID, _ change: (inout Idea) -> Void) {
         guard let project = project(containing: ideaID) else { return }
         update(project.id) { project in
             guard let index = project.ideas.firstIndex(where: { $0.id == ideaID }) else { return }
@@ -1323,6 +1405,8 @@ enum SettingsKey {
     static let lastScope = "lastScope"
     static let lastLayout = "lastLayout"
     static let lastSession = "lastSession"
+    /// Where earlier quick sessions worked has been worked out (D55).
+    static let hasLookedBack = "hasLookedBack"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
