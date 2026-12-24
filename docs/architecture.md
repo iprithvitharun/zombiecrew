@@ -108,6 +108,7 @@ Sessions consume their streams on the main actor.
 - Claude gets hooks through `--settings` (D48, D51): `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure` (working), `PermissionRequest` (needs you, and what for), `Stop` (done, a question, or still working while its own agents run), `StopFailure` (a limit or an error), `Interrupt` (idle), `Notification` (needs you, for a Claude without `PermissionRequest`), `SessionStart` (session id, and `/clear`).
 - `HookEvent` turns each file into one plain event. `TurnState` turns events and keys into a status; nothing else decides one. `ClosingQuestion` finds the question a message ends with.
 - Codex gets `-c notify=[harmonic, "codex-notify", …]`. The helper records the event, then runs the user's own notify command with the same payload. Its approvals come as desktop notifications (OSC 9), which Ghostty passes on. Going quiet for 3 s while working means it was stopped.
+- After each use of the computer, a second hook runs `crew computer`. If another session has it, the app frees it (D54, `Library+ComputerUse.swift`).
 - DeepSeek has no hooks. Its status comes from the terminal going quiet for 3 s after work starts (output volume only, never the text).
 
 **Liveness check:** if an agent that should have started work hasn't sent a hook or printed anything 8 s after launch, the idea says it needs you. The usual cause is a macOS privacy prompt or the agent's own trust question.

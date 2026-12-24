@@ -57,6 +57,8 @@ extension Library {
             return try await setRemoteControl(on, for: try session(reference, caller: caller), caller: caller)
         case .addProject(let path):
             return try await addProject(at: path, from: directory)
+        case .freeComputer(let request):
+            return await freeComputer(request, for: caller).reply(to: request.event)
         }
     }
 

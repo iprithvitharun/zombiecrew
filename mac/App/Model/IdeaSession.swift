@@ -19,6 +19,12 @@ final class IdeaSession {
     /// Whether this run of Claude started with Remote Control. Nil when the agent isn't running.
     private(set) var runningRemoteControl: Bool?
 
+    /// When this run of the agent began.
+    @ObservationIgnored private(set) var startedAt = Date.distantPast
+    /// The conversations it has been in since then: `/clear` and `/resume` change it.
+    @ObservationIgnored private var conversations: Set<String> = []
+    /// What the agent left running at the end of its turn, which a restart would stop.
+    @ObservationIgnored var leftRunning = 0
     /// The agent has been started at least once since the app opened.
     @ObservationIgnored private(set) var hasRun = false
     @ObservationIgnored let terminal = AgentTerminal()
@@ -65,6 +71,20 @@ final class IdeaSession {
     var isBetweenTurns: Bool {
         isRunning && afterStop == nil && !terminal.hasUnsentInput
             && (status == .done || status == .idle || turn.question != nil)
+    }
+
+    /// A restart would stop something it still has to do: a dev server, a scheduled wake-up, or a task it
+    /// goes on with when a usage limit resets.
+    var wouldLoseWork: Bool { leftRunning > 0 || turn.isPausedByLimit }
+
+    /// Whether a conversation of this run has an ID that begins like this.
+    func hasConversation(_ prefix: String) -> Bool {
+        conversations.contains { $0.hasPrefix(prefix) }
+    }
+
+    /// It's going on, but held up by something outside it, until this is nil.
+    func waits(_ reason: String?) {
+        if status == .working { set(.working, reason.map(TurnState.Detail.says)) }
     }
 
     /// Claude's Remote Control changed while it kept running.
@@ -153,6 +173,9 @@ final class IdeaSession {
         }
         hasOutput = false
         hasHeardFromAgent = false
+        startedAt = .now
+        conversations = sessionID.map { [$0] } ?? []
+        leftRunning = 0
         terminal.start(plan)
         isRunning = true
         hasRun = true
@@ -176,6 +199,7 @@ final class IdeaSession {
             sessionID = nil
             onConversationCleared()
         case .session(let id):
+            conversations.insert(id)
             guard id != sessionID else { return }
             sessionID = id
             onSave()

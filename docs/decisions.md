@@ -687,3 +687,14 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Why:** in nine days of Prithvi's sessions, a third of the replies waited over 10 minutes, and 23 of 75 sessions ended on a question that never got an answer. The app only had a Dock badge and one bounce. D51 made orange reliable enough to interrupt for.
 - **When macOS asks:** when you send something while you're in the app. The first build asked at the first question, while you're in another app: the prompt went unseen, and macOS took that as no.
 
+**D54 · A finished session gives up the computer** (24 Dec 2026)
+- **Decision:** when Claude is refused computer use because another session has it, ZombieCrew frees it.
+  - The session that has it has finished: it restarts in place, its conversation intact, and the refused one is told to try again.
+  - It's still working, or has something typed: the refused one waits, up to 10 minutes, and its tile says for whom.
+  - A restart would stop something, like a dev server, a scheduled wake-up or a task paused by a usage limit: a notice asks the user.
+  - It isn't one of ZombieCrew's: Claude tells the user where to run `/exit`.
+- **Why:** Claude gives the computer to one session until that session exits, however long ago it finished. In 12 of Prithvi's 14 blocks since 16 Nov, the session in the way had finished, often hours before. Its own `app_release` and `release_full_control` don't help: on 15 and 16 Dec sessions that had called them still blocked others.
+- **How:** a `PostToolUse` hook on the computer use tools looks for the refusal, which names the holder's conversation. It asks the app through the same folder as `crew`, and Claude reads the answer beside the refusal (`additionalContext`). Any other result costs nothing. Claude's lock file is never touched.
+- **Never in circles:** the same session isn't restarted twice for the same one within two minutes.
+- **Depends on** the wording of Claude's refusal. If it changes, sessions are refused as before and nothing else breaks.
+

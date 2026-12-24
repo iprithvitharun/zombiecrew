@@ -179,7 +179,7 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [ ] Devlog entry once the first release is out
 - [ ] Later: Homebrew cask, releases from GitHub Actions
 
-## Rethink: one click back, one search, honest orange (D47–D53)
+## Rethink: one click back, one search, honest orange (D47–D54)
 - [x] App Nap froze every agent while the window was hidden: held off, and measured before and after (D47)
 - [x] Orange only for a question, until it's answered; `/clear`, usage limits and stopped turns are quiet (D48)
 - [x] Grid and one session, a click each way; result pane, Compare, layout picker and tab strip removed (D49)
@@ -187,6 +187,7 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [x] Claude Code's own dictation in sessions; the Mac's newer recognizer in search (D50)
 - [x] Needs you reads the question: plain-text questions, offers, what a permission is for, Codex's approvals (D51)
 - [x] Tabs take Claude's or Codex's own session title (D52)
+- [x] A finished session gives up the computer when another needs it (D54)
 - [ ] Codex: quitting before its first turn ends loses the task, because it gives its conversation's id only then
 - [ ] Speak into search's microphone, and hold Space in a real Claude session (needs Prithvi's voice and the macOS prompt)
 - [ ] Live with it for a day at 15 or more sessions

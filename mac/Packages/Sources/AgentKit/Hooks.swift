@@ -43,15 +43,20 @@ public struct HookEvent: Equatable, Sendable {
     public let sessionID: String?
     /// Claude's transcript for the session, which every Claude hook names. Read for its name.
     public let transcriptPath: String?
+    /// How many things Claude leaves running or scheduled as its turn ends, such as a dev server. They'd
+    /// stop with it. Nil when the event doesn't say.
+    public let leftRunning: Int?
 
     public init(
-        ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil
+        ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
+        leftRunning: Int? = nil
     ) {
         self.ideaID = ideaID
         self.kind = kind
         self.prompt = prompt
         self.sessionID = sessionID
         self.transcriptPath = transcriptPath
+        self.leftRunning = leftRunning
     }
 
     /// Reads one event file from the inbox (`<idea>.<event>.<unique>.json`) and deletes it.
@@ -113,7 +118,8 @@ public struct HookEvent: Equatable, Sendable {
             HookEvent(
                 ideaID: ideaID, kind: $0, prompt: prompt?.isEmpty == false ? prompt : nil,
                 sessionID: sessionID?.isEmpty == false ? sessionID : nil,
-                transcriptPath: transcript?.isEmpty == false ? transcript : nil)
+                transcriptPath: transcript?.isEmpty == false ? transcript : nil,
+                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil)
         }
     }
 
@@ -170,6 +176,12 @@ public struct HookEvent: Equatable, Sendable {
                 && task["status"] as? String == "running"
         }
         return agents.isEmpty ? nil : agents.count
+    }
+
+    private static func leftRunning(_ payload: [String: Any]) -> Int {
+        let tasks = payload["background_tasks"] as? [[String: Any]] ?? []
+        let wakeups = payload["session_crons"] as? [Any] ?? []
+        return tasks.count { $0["status"] as? String == "running" } + wakeups.count
     }
 
     /// "You've hit your 5-hour limit · resets 7pm (Asia/Calcutta) · out of usage credits" → "5-hour
@@ -252,8 +264,15 @@ public enum Helper {
             events["PermissionRequest"] = "permission"
             events["PostToolUseFailure"] = "tool"
         }
-        let hooks = events.mapValues { event in
+        var hooks: [String: [[String: Any]]] = events.mapValues { event in
             [["hooks": [["type": "command", "command": "\(helper.shellQuoted) hook \(event)"]]]]
+        }
+        for event in ComputerUse.events where hooks[event] != nil {
+            // Longer than the helper waits for the session that has the computer.
+            let hook: [String: Any] = [
+                "type": "command", "command": "\(helper.shellQuoted) computer \(event)", "timeout": 720,
+            ]
+            hooks[event]?.append(["matcher": "mcp__computer-use__.*", "hooks": [hook]])
         }
         let reading = [
             "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
@@ -312,12 +331,31 @@ public enum Helper {
           echo "crew: the app didn't answer. Is it open?" >&2; exit 1
         }
 
+        # Runs after each use of the computer. Silent, unless another session has it: then the app frees it,
+        # or this waits, up to 10 minutes, for that session to finish.
+        computer() {
+          since="$(date +%s)"
+          # Only a result that starts with these words: a screen or a typed text can hold them too.
+          said='("tool_response": *\[\{"type": *"text", *"text"|"error"): *"Computer use is in use by another Claude session \([0-9a-f]+'
+          holder="$(LC_ALL=C grep -a -o -E "$said" | head -n 1)"
+          holder="${holder##*(}"
+          [ -n "$holder" ] || exit 0
+          for _ in $(seq 120); do
+            answer="$(control computer "$1" "$holder" "$since" 2>/dev/null)" || exit 0
+            [ "${answer%%$'\n'*}" = wait ] || break
+            sleep 5
+          done
+          printf '%s\n' "${answer#*$'\n'}"
+        }
+
         case "$1" in
           show)
             # The result pane went in D49. Conversations from before then still call this.
             echo "The app no longer shows results. End your reply with the file's full path in backticks: the user can open it from there." ;;
           hook)
             post "$2" ;;
+          computer)
+            computer "$2" ;;
           codex-notify)
             json="${@: -1}"
             printf '%s' "$json" | post codex

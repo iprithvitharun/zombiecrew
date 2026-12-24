@@ -2,7 +2,7 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
-## Unreleased
+## 0.2.5 · 24 Dec 2026
 
 ### Sessions don't stall any more
 
@@ -33,6 +33,11 @@ Every release of ZombieCrew. The website's changelog and each GitHub release are
 
 - When a session needs you and you're in another app, a notification says which one and what it wants. You can answer a question right there. A permission opens the session, so you see what you're allowing.
 - macOS asks once whether ZombieCrew may notify you. You can change it in Settings.
+
+### One computer, many sessions
+
+- Only one Claude session at a time can use the computer, and it used to keep it long after it had finished. Now, when another session needs it, ZombieCrew restarts the finished one and the other carries on. Its conversation stays as it was.
+- If the first session is still working, the other waits for it. If a restart would stop something, like a dev server, ZombieCrew asks you first.
 
 ### Names that fit
 

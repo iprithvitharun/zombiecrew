@@ -15,6 +15,8 @@ public struct TurnState: Equatable, Sendable {
 
     public private(set) var status: IdeaStatus
     public private(set) var detail: Detail?
+    /// A usage limit stopped it part-way. Claude goes on by itself at the reset, if it's still running.
+    public private(set) var isPausedByLimit = false
     /// Open requests, oldest first: Claude and its agents can ask for several things at once.
     private var requests: [AgentRequest] = []
     /// A question still unanswered when Claude went on by itself, because something it started ended.
@@ -75,7 +77,9 @@ public struct TurnState: Equatable, Sendable {
             }
             unanswered = nil
         case .interrupted: become(.idle)
-        case .limited(let message): become(.idle, .says(message ?? "Usage limit reached"))
+        case .limited(let message):
+            become(.idle, .says(message ?? "Usage limit reached"))
+            isPausedByLimit = true
         case .errored(let message): become(.failed, message.map(Detail.says))
         case .started(let cleared): if cleared { self = TurnState() }
         case .session, .named: break
@@ -128,6 +132,7 @@ public struct TurnState: Equatable, Sendable {
     public mutating func become(_ status: IdeaStatus, _ detail: Detail? = nil) {
         self.status = status
         self.detail = detail
+        isPausedByLimit = false
         requests = []
         covered = nil
     }

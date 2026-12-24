@@ -10,6 +10,8 @@ public enum ControlCommand: Equatable, Sendable {
     case pin(session: String, on: Bool)
     case remoteControl(session: String, on: Bool)
     case addProject(path: String)
+    /// A session was refused the computer because another one has it.
+    case freeComputer(ComputerUse.Request)
 
     public struct NewSession: Equatable, Sendable {
         public var task = ""
@@ -68,6 +70,10 @@ public enum ControlCommand: Equatable, Sendable {
         case "add-project":
             guard rest.count == 1, !rest[0].isEmpty else { throw ControlError("usage: crew add-project FOLDER") }
             return .addProject(path: rest[0])
+        case "computer":
+            // Asked by the app's own hook, so it isn't in the usage.
+            guard let request = ComputerUse.request(rest) else { throw ControlError(usage) }
+            return .freeComputer(request)
         default:
             throw ControlError("Unknown command “\(verb)”.\n\n" + usage)
         }

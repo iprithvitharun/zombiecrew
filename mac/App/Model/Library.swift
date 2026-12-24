@@ -10,6 +10,8 @@ struct Notice: Identifiable {
     let id = UUID()
     let message: String
     var undo: (() -> Void)?
+    /// Something the user has to decide. It stays until they do.
+    var choice: (title: String, act: () -> Void)?
 }
 
 /// A new session being typed, before it starts (D28). Shows as the last tile in the grid, or as an
@@ -81,7 +83,20 @@ final class Library {
     var isDrafting: Bool { draft != nil && layout == .grid }
     /// Something of Harmonic's own has the keyboard, so terminals don't take it back.
     var isTyping: Bool { isDrafting || search.isOpen }
-    var notice: Notice?
+    var notice: Notice? {
+        didSet {
+            // A question to the user outlasts a message that comes after it.
+            if let notice, notice.choice == nil {
+                if oldValue?.choice != nil { openChoice = oldValue }
+            } else if notice == nil, let choice = openChoice {
+                openChoice = nil
+                notice = choice
+            } else {
+                openChoice = nil
+            }
+        }
+    }
+    @ObservationIgnored private var openChoice: Notice?
 
     let paths: AppPaths
     /// False when library.json couldn't be read, so we never overwrite data we didn't understand.
@@ -97,6 +112,8 @@ final class Library {
     /// Each Claude session's transcript, as its hooks name it, and how far it has been read for
     /// the name in it. Runtime only.
     @ObservationIgnored private var transcripts: [UUID: (file: URL, end: Int)] = [:]
+    /// Which session was last restarted to free the computer for another, by who asked (D54).
+    @ObservationIgnored var freedComputer: [UUID: (holder: UUID, at: Date)] = [:]
     /// The sessions whose agent has given them a name since the app opened.
     @ObservationIgnored private var named: Set<UUID> = []
     /// Reads the `crew` command's requests (D31). See Library+Control.swift.
@@ -908,7 +925,7 @@ final class Library {
             skipPermissions: defaults.bool(forKey: SettingsKey.skipPermissions), appName: AppInfo.name)
     }
 
-    private func launch(_ ideaID: UUID, resume: Bool) {
+    func launch(_ ideaID: UUID, resume: Bool) {
         guard let project = project(containing: ideaID), var idea = project.ideas.first(where: { $0.id == ideaID }),
             let session = sessions[ideaID]
         else { return }
@@ -1052,6 +1069,7 @@ final class Library {
                 for file in files {
                     guard let event = HookEvent.take(file) else { continue }
                     self?.sessions[event.ideaID]?.handle(event.kind)
+                    if let count = event.leftRunning { self?.sessions[event.ideaID]?.leftRunning = count }
                     if let path = event.transcriptPath { self?.watchTranscript(URL(filePath: path), of: event.ideaID) }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }

@@ -144,30 +144,43 @@ private struct MainToolbar: ToolbarContent {
     }
 }
 
-/// A short message, with Undo where there's something to undo. Goes away by itself.
+/// A short message, with Undo where there's something to undo. Goes away by itself, unless it asks something.
 struct NoticeCard: View {
     @Environment(Library.self) private var library
 
     var body: some View {
         if let notice = library.notice {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
-                // A limit, not `fixedSize`: at no width that asks for one letter a line, and the window's
-                // content grew taller than the window while a long message showed.
-                Text(notice.message).font(TextStyle.detail.font).lineLimit(6).help(notice.message)
-                Spacer(minLength: 0)
-                if let undo = notice.undo {
-                    Button("Undo") {
-                        undo()
-                        library.notice = nil
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
+                    // A limit, not `fixedSize`: at no width that asks for one letter a line, and the window's
+                    // content grew taller than the window while a long message showed.
+                    Text(notice.message).font(TextStyle.detail.font).lineLimit(8).help(notice.message)
+                    Spacer(minLength: 0)
+                    if let undo = notice.undo {
+                        Button("Undo") {
+                            undo()
+                            library.notice = nil
+                        }
+                        .buttonStyle(.link)
+                        .help("Undo (⌘Z)")
                     }
-                    .buttonStyle(.link)
-                    .help("Undo (⌘Z)")
+                }
+                if let choice = notice.choice {
+                    HStack {
+                        Button(choice.title) {
+                            library.notice = nil
+                            choice.act()
+                        }
+                        Button("Not Now") { library.notice = nil }
+                    }
+                    .controlSize(.small)
                 }
             }
             .padding(Spacing.m)
             .glassEffect(.regular, in: Shapes.card)
             .transition(.opacity)
             .task(id: notice.id) {
+                guard notice.choice == nil else { return }
                 try? await Task.sleep(for: .seconds(8))
                 // Cancelled when another message takes its place, which has its own time.
                 guard !Task.isCancelled else { return }
