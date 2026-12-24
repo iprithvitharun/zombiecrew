@@ -28,6 +28,8 @@ public struct HookEvent: Equatable, Sendable {
         case started(cleared: Bool)
         /// A conversation that can be resumed by this ID.
         case session(id: String)
+        /// Codex's own title for the session (D52).
+        case named(String)
     }
 
     public let ideaID: UUID
@@ -39,7 +41,7 @@ public struct HookEvent: Equatable, Sendable {
     /// The agent's own ID for the conversation, when the event carries it alongside another kind:
     /// Codex's turn-complete notification does, so a restart resumes that conversation by ID.
     public let sessionID: String?
-    /// Claude's transcript for the session, which every Claude hook names. Read for `/rename`.
+    /// Claude's transcript for the session, which every Claude hook names. Read for its name.
     public let transcriptPath: String?
 
     public init(
@@ -90,6 +92,8 @@ public struct HookEvent: Equatable, Sendable {
             case "codex": codexTurn(payload)
             default: nil
             }
+        // Codex's naming turn has a prompt and a conversation of its own, and neither is the session's.
+        if case .named = kind { return kind.map { HookEvent(ideaID: ideaID, kind: $0) } }
         let prompt: String? =
             switch fields[1] {
             // A skill or custom command (`/review`) runs a turn like any prompt, but isn't a name.
@@ -150,7 +154,10 @@ public struct HookEvent: Equatable, Sendable {
         guard payload["type"] as? String == "agent-turn-complete" else { return nil }
         let reply = payload["last-assistant-message"] as? String
         let fields = reply.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-        if let fields, Array(fields.keys) == ["title"] { return nil }
+        if let fields, Array(fields.keys) == ["title"] {
+            let title = (fields["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return title.isEmpty ? nil : .named(title)
+        }
         return .done(asking: reply.flatMap(ClosingQuestion.init(in:)))
     }
 

@@ -1,21 +1,31 @@
 import Foundation
 
+/// What an agent calls a session (D52): the name the user gave it with Claude's `/rename`, else the title
+/// the agent writes itself, once, after the first message.
+public struct SessionName: Equatable, Sendable {
+    public let text: String
+    public let isUsers: Bool
+
+    public init(_ text: String, isUsers: Bool = false) {
+        self.text = text
+        self.isUsers = isUsers
+    }
+}
+
 /// Reads what Claude keeps in a session's transcript, the JSON-lines file its hooks name as
 /// `transcript_path`. Only Claude's own records, never terminal output (D16).
 public enum ClaudeTranscript {
-    /// The name the user gave the session with `/rename`: the last `custom-title` record after `offset`.
-    /// Also returns where the complete lines end, to pass as the next `offset`, so each look reads only
-    /// what Claude added since. Searched from the end of a memory-mapped file.
-    public static func customTitle(in file: URL, from offset: Int = 0) -> (title: String?, end: Int) {
-        read(file, from: offset, find: lastTitle)
+    /// The session's name as of the records after `offset`. Also returns where the complete lines end, to
+    /// pass as the next `offset`, so each look reads only what Claude added since. Searched from the end
+    /// of a memory-mapped file.
+    public static func name(in file: URL, from offset: Int = 0) -> (name: SessionName?, end: Int) {
+        read(file, from: offset, find: lastName)
     }
 
-    /// `customTitle` and `remoteControl` in one read.
-    public static func changes(in file: URL, from offset: Int = 0) -> (
-        title: String?, remoteControl: Bool?, end: Int
-    ) {
+    /// `name` and `remoteControl` in one read.
+    public static func changes(in file: URL, from offset: Int = 0) -> (name: SessionName?, remoteControl: Bool?, end: Int) {
         let (found, end) = read(file, from: offset) { data, range in
-            (lastTitle(in: data, within: range), lastRemoteControl(in: data, within: range))
+            (lastName(in: data, within: range), lastRemoteControl(in: data, within: range))
         }
         return (found?.0, found?.1, end)
     }
@@ -29,20 +39,24 @@ public enum ClaudeTranscript {
         read(file, from: offset, find: lastRemoteControl)
     }
 
-    /// The last `/rename` name anywhere in `data`, such as the end of a transcript (D42).
-    static func lastTitle(in data: Data) -> String? {
+    /// The session's name anywhere in `data`, such as the end of a transcript (D42).
+    static func lastName(in data: Data) -> SessionName? {
         let data = Data(data)  // Indices from zero.
-        return lastTitle(in: data, within: data.startIndex..<data.endIndex)
+        return lastName(in: data, within: data.startIndex..<data.endIndex)
     }
 
-    private static func lastTitle(in data: Data, within range: Range<Int>) -> String? {
-        lastRecord(in: data, within: range, marker: #""custom-title""#) { record in
-            guard record["type"] as? String == "custom-title",
-                let title = (record["customTitle"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                !title.isEmpty
-            else { return nil }
-            return title
+    private static func lastName(in data: Data, within range: Range<Int>) -> SessionName? {
+        func last(_ type: String, _ key: String) -> String? {
+            lastRecord(in: data, within: range, marker: "\"\(type)\"") { record in
+                guard record["type"] as? String == type,
+                    let title = (record[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !title.isEmpty
+                else { return nil }
+                return title
+            }
         }
+        return last("custom-title", "customTitle").map { SessionName($0, isUsers: true) }
+            ?? last("ai-title", "aiTitle").map { SessionName($0) }
     }
 
     private static func lastRemoteControl(in data: Data, within range: Range<Int>) -> Bool? {

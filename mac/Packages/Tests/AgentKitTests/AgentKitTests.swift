@@ -146,7 +146,7 @@ struct HookTests {
             #"{"type":"agent-turn-complete","thread-id":"other","input-messages":["Generate a concise, single-line task title"],"last-assistant-message":"{\"title\":\"Pack for the trip\"}"}"#
                 .utf8
         ).write(to: naming)
-        #expect(HookEvent.take(naming) == nil)
+        #expect(HookEvent.take(naming) == HookEvent(ideaID: idea, kind: .named("Pack for the trip")), "a name, and nothing else")
 
         let temp = folder.appending(path: ".123.456")
         try Data("{}".utf8).write(to: temp)
@@ -205,7 +205,7 @@ struct HookTests {
     }
 
     @Test("A /rename is read from the end of Claude's transcript, ignoring look-alikes in messages")
-    func customTitle() throws {
+    func rename() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
         let lines = [
             #"{"type":"user","message":{"content":"say {\"type\":\"custom-title\"}"}}"#,
@@ -216,25 +216,39 @@ struct HookTests {
             #"{"type":"assistant","toolUseResult":{"type":"custom-title","note":"not a record"}}"#,
         ]
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
-        let whole = ClaudeTranscript.customTitle(in: file)
-        #expect(whole.title == "threejs")
+        let whole = ClaudeTranscript.name(in: file)
+        #expect(whole.name == SessionName("threejs", isUsers: true))
 
         // Only what Claude adds after the last look is read, and a half-written line waits.
         let handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd()
         try handle.write(contentsOf: Data(#"{"type":"assistant","message":{"content":"more"}}"#.utf8 + [10]))
-        #expect(ClaudeTranscript.customTitle(in: file, from: whole.end).title == nil)
+        #expect(ClaudeTranscript.name(in: file, from: whole.end).name == nil)
         let half = #"{"type":"custom-title","customTitle":"later""#
         try handle.write(contentsOf: Data(half.utf8))
-        let waiting = ClaudeTranscript.customTitle(in: file, from: whole.end)
-        #expect(waiting.title == nil)
+        let waiting = ClaudeTranscript.name(in: file, from: whole.end)
+        #expect(waiting.name == nil)
         try handle.write(contentsOf: Data("}\n".utf8))
-        #expect(ClaudeTranscript.customTitle(in: file, from: waiting.end).title == "later")
+        #expect(ClaudeTranscript.name(in: file, from: waiting.end).name?.text == "later")
         try handle.close()
 
         try Data(lines[0].utf8).write(to: file)
-        #expect(ClaudeTranscript.customTitle(in: file).title == nil)
-        #expect(ClaudeTranscript.customTitle(in: file.appending(path: "missing")).title == nil)
+        #expect(ClaudeTranscript.name(in: file).name == nil)
+        #expect(ClaudeTranscript.name(in: file.appending(path: "missing")).name == nil)
+    }
+
+    @Test("Claude's own title names a session, until the user does")
+    func aiTitle() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        try Data((#"{"type":"ai-title","aiTitle":"Meal planner footer","sessionId":"s"}"# + "\n").utf8).write(to: file)
+        #expect(ClaudeTranscript.name(in: file).name == SessionName("Meal planner footer"))
+        // Claude writes both again and again, in either order.
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((#"{"type":"custom-title","customTitle":"footer"}"# + "\n").utf8))
+        try handle.write(contentsOf: Data((#"{"type":"ai-title","aiTitle":"Meal planner footer"}"# + "\n").utf8))
+        try handle.close()
+        #expect(ClaudeTranscript.changes(in: file).name == SessionName("footer", isUsers: true))
     }
 
     @Test("Remote Control turning on and off is read from Claude's transcript, after a given point")
@@ -262,7 +276,7 @@ struct HookTests {
         #expect(ClaudeTranscript.remoteControl(in: file, from: second.end).isOn == true, "the last change wins")
         try handle.write(contentsOf: Data((#"{"type":"custom-title","customTitle":"phone"}"# + "\n" + off + "\n").utf8))
         let both = ClaudeTranscript.changes(in: file, from: second.end)
-        #expect(both.title == "phone" && both.remoteControl == false)
+        #expect(both.name?.text == "phone" && both.remoteControl == false)
         #expect(ClaudeTranscript.changes(in: file, from: both.end) == (nil, nil, both.end))
         try handle.close()
         #expect(ClaudeTranscript.remoteControl(in: file.appending(path: "missing")).isOn == nil)

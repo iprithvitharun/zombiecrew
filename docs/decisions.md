@@ -671,3 +671,19 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Tested against real endings:** the rules sorted 124 of 131 clearly labelled ones correctly, and 54 of the 56 that needed an answer. Apple's on-device model was tried first and was worse: it called 13 of 51 real questions optional, and took up to 2.3 seconds.
 - **Also fixed:** Codex names each task in a hidden turn of its own. Its end showed the session as done while Codex was still working, and saved the wrong conversation to resume.
 - **What it can't do:** DeepSeek has no signals, so its questions still look finished. The rules know English only.
+
+**D52 · A tab is called what its agent calls the session** (24 Dec 2026, replaces D28's naming)
+- **Decision:** a session takes the title Claude writes for it, the one `/resume` and the phone show, or Codex's own title. A name given with `/rename` always wins. Until the title arrives, about a second after the first message, the tab has the first words of what you asked. Open and closed sessions from before get their names when the app opens.
+- **How:** Claude writes an `ai-title` record in the transcript, next to the `custom-title` one the app already read for `/rename`. Codex names a task in a hidden turn, whose result reaches `notify`.
+- **Why:** Prithvi's list had sessions called "Unable to process that request" and "Not a task": Apple's on-device model had refused, and its refusal became the name. In 52 sessions Claude wrote one title each, always before its first reply, and never changed it.
+- **Removed:** the on-device model for names (FoundationModels). A session in its own copy also starts sooner, since it no longer waits for a name.
+
+**D53 · A notification when a session needs you, answered where you are** (24 Dec 2026)
+- **Decision:**
+  - When a session turns orange and ZombieCrew isn't in front, macOS shows a notification with the session's name and what it wants. Finished sessions stay quiet.
+  - A question in text can be answered in the notification. A permission can't: clicking it opens the session, so nothing is allowed without seeing it.
+  - It goes when the question is answered anywhere, when ZombieCrew comes to the front, and when it quits. An answer to a question that has moved on isn't sent; the app opens and says so.
+  - macOS keeps the on and off switch. Settings only links to it.
+- **Why:** in nine days of Prithvi's sessions, a third of the replies waited over 10 minutes, and 23 of 75 sessions ended on a question that never got an answer. The app only had a Dock badge and one bounce. D51 made orange reliable enough to interrupt for.
+- **When macOS asks:** when you send something while you're in the app. The first build asked at the first question, while you're in another app: the prompt went unseen, and macOS took that as no.
+

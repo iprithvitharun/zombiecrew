@@ -2,7 +2,7 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
-## 0.2.5 · 24 Dec 2026
+## Unreleased
 
 ### Sessions don't stall any more
 
@@ -28,6 +28,16 @@ Every release of ZombieCrew. The website's changelog and each GitHub release are
 - What needs you is listed at the bottom of the sidebar, with what each one wants.
 - After **/clear**, a session is new again: no old name, and it doesn't start its old task when ZombieCrew reopens.
 - A usage limit says when it resets, like "5-hour limit, resets 7pm", instead of asking for you.
+
+### Answer from anywhere
+
+- When a session needs you and you're in another app, a notification says which one and what it wants. You can answer a question right there. A permission opens the session, so you see what you're allowing.
+- macOS asks once whether ZombieCrew may notify you. You can change it in Settings.
+
+### Names that fit
+
+- A session is called what Claude or Codex calls it, the same name you see on your phone and in **/resume**. Your own **/rename** always wins.
+- Older sessions get their proper names too, including closed ones, so nothing is called "Not a task" any more.
 
 ### Talk to it
 

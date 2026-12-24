@@ -78,7 +78,7 @@ public struct TurnState: Equatable, Sendable {
         case .limited(let message): become(.idle, .says(message ?? "Usage limit reached"))
         case .errored(let message): become(.failed, message.map(Detail.says))
         case .started(let cleared): if cleared { self = TurnState() }
-        case .session: break
+        case .session, .named: break
         }
     }
 

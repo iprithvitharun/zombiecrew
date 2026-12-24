@@ -53,6 +53,17 @@ struct ClaudeConversationsTests {
         #expect(found.allSatisfy { $0.folder == folder.path && !$0.isRunningElsewhere })
     }
 
+    @Test("Sessions get the names Claude has for them, wherever they ran")
+    func names() async throws {
+        let (home, _) = try claudeHome()
+        let elsewhere = home.appending(path: "projects/-gone")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try (#"{"type":"ai-title","aiTitle":"Lamp colours"}"# + "\n")
+            .write(to: elsewhere.appending(path: "titled.jsonl"), atomically: true, encoding: .utf8)
+        let names = await ClaudeConversationIndex(claudeHome: home).names(of: ["renamed", "titled", "plain", "missing"])
+        #expect(names == ["renamed": SessionName("Dinner planner", isUsers: true), "titled": SessionName("Lamp colours")])
+    }
+
     @Test("Folders inside the app's own are left out")
     func excluded() async throws {
         let (home, folder) = try claudeHome()

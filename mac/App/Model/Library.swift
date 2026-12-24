@@ -95,14 +95,17 @@ final class Library {
     /// Remote Control changes being typed into Claude now; each says whether Claude confirmed it.
     @ObservationIgnored private(set) var switchingRemoteControl: [UUID: Task<Bool, Never>] = [:]
     /// Each Claude session's transcript, as its hooks name it, and how far it has been read for
-    /// `/rename`. Runtime only.
+    /// the name in it. Runtime only.
     @ObservationIgnored private var transcripts: [UUID: (file: URL, end: Int)] = [:]
+    /// The sessions whose agent has given them a name since the app opened.
+    @ObservationIgnored private var named: Set<UUID> = []
     /// Reads the `crew` command's requests (D31). See Library+Control.swift.
     @ObservationIgnored var requestsTask: Task<Void, Never>?
     /// When the `crew` command started sessions, to cap how many it starts a minute.
     @ObservationIgnored var controlStarts: [Date] = []
     /// Why a session the `crew` command started couldn't get going, for its reply.
     @ObservationIgnored var startFailures: [UUID: String] = [:]
+    @ObservationIgnored let notifier = Notifier()
     /// Claude conversations from terminals, for ⌘K (D42).
     @ObservationIgnored let conversationIndex = ClaudeConversationIndex()
 
@@ -114,7 +117,10 @@ final class Library {
         clearInbox()
         listenToHooks()
         listenToRequests()
+        notifier.onOpen = { [weak self] in self?.showSession($0) }
+        notifier.onAnswer = { [weak self] in self?.answer($0, with: $1, to: $2) }
         Task { await detectAgents() }
+        Task { await takeClaudeNames() }
         Task { for project in projects { await Copies.prune(project) } }
     }
 
@@ -448,7 +454,6 @@ final class Library {
         scheduleSave()
 
         Task {
-            async let betterTitle = IdeaNamer.title(for: task)
             do {
                 if copies {
                     let branch = try await Copies.make(
@@ -461,12 +466,7 @@ final class Library {
                 } else if !FileManager.default.fileExists(atPath: idea.copyPath) {
                     throw Copies.Failure.folderGone(idea.copyPath)
                 }
-                // A real folder needs no copy, so the agent starts at once and the name follows.
-                if copies, let name = await betterTitle { updateIdea(idea.id) { $0.title = name } }
                 launch(idea.id, resume: false)
-                if !copies, let name = await betterTitle {
-                    updateIdea(idea.id) { if $0.title == title { $0.title = name } }
-                }
             } catch {
                 if !showing { startFailures[idea.id] = error.localizedDescription }
                 if copies { putAway(idea, of: project) }
@@ -926,7 +926,7 @@ final class Library {
         }
         let plan = AgentLauncher.plan(for: idea, in: project, resume: resume, options: options, paths: paths)
         session.start(
-            plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl)
+            plan, folder: URL(filePath: idea.copyPath), remoteControl: options.remoteControl)
     }
 
     /// Claude asks "Do you trust this folder?" in every new copy unless a folder above it is trusted.
@@ -965,9 +965,10 @@ final class Library {
         let session = IdeaSession(idea: idea)
         session.onSave = { [weak self] in self?.scheduleSave() }
         session.onStatusChange = { [weak self] in self?.statusChanged(session) }
+        session.onRequestChange = { [weak self] in self?.requestChanged(session) }
         session.onConversationCleared = { [weak self] in self?.conversationCleared(idea.id) }
         session.onClear = { [weak self] in self?.switchIfWaiting(idea.id) }
-        session.onClaudeSubmit = { [weak self] in self?.followRename(idea.id) }
+        session.onClaudeSubmit = { [weak self] in self?.followName(idea.id) }
         sessions[idea.id] = session
         return session
     }
@@ -984,13 +985,56 @@ final class Library {
         NSApplication.shared.dockTile.badgeLabel = waiting > 0 ? "\(waiting)" : nil
     }
 
-    /// The Dock badge counts ideas that need you; the Dock icon bounces once when one starts to.
+    /// The Dock badge counts ideas that need you.
     private func statusChanged(_ session: IdeaSession) {
         updateBadge()
-        if session.status == .needsYou, !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         // When its agent last did something, which is the order search lists sessions in.
         if session.status != .idle { updateIdea(session.ideaID) { $0.lastActiveAt = .now } }
+        if session.status == .working, NSApp.isActive { notifier.askPermission() }
+        // Claude has its title by the end of the first turn, however long it took to write.
+        if session.status != .working { followName(session.ideaID, after: [.zero]) }
         switchIfWaiting(session.ideaID)
+    }
+
+    /// A session wants something else, or nothing any more: say so if you're in another app (D53).
+    private func requestChanged(_ session: IdeaSession) {
+        notifier.withdraw(session.ideaID)
+        guard session.status == .needsYou, !NSApp.isActive else { return }
+        let turn = session.turn
+        Task {
+            // A moment, for a question you answer at once to go. A new session's name can take longer.
+            for wait in 0..<4 where wait == 0 || !named.contains(session.ideaID) {
+                try? await Task.sleep(for: .seconds(1))
+                followName(session.ideaID, after: [.zero])
+            }
+            guard session.turn == turn, !NSApp.isActive, let note = session.note,
+                let project = project(containing: session.ideaID),
+                let idea = project.ideas.first(where: { $0.id == session.ideaID })
+            else { return }
+            notifier.show(
+                session.ideaID, title: idea.title, project: project.kind == .quick ? nil : project.name,
+                message: note, question: turn.question)
+        }
+    }
+
+    /// An answer typed in a notification. It's sent only while the question it answers is still the one
+    /// being asked, and never into the middle of something half typed.
+    private func answer(_ ideaID: UUID, with reply: String, to question: String) {
+        guard let session = sessions[ideaID], session.turn.question == question, session.isBetweenTurns else {
+            showSession(ideaID)
+            let title = project(containing: ideaID)?.ideas.first { $0.id == ideaID }?.title ?? ""
+            notice = Notice(message: String(localized: "Your answer wasn't sent, because “\(title)” has moved on: \(reply)"))
+            return
+        }
+        session.answer(reply)
+    }
+
+    /// Brings the app and one session to the front, from a notification.
+    private func showSession(_ ideaID: UUID) {
+        NSApp.activate()
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
+        guard let idea = projects.flatMap(\.ideas).first(where: { $0.id == ideaID }) else { return }
+        go(to: idea)
     }
 
     // MARK: Hooks
@@ -1011,6 +1055,9 @@ final class Library {
                     if let path = event.transcriptPath { self?.watchTranscript(URL(filePath: path), of: event.ideaID) }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }
+                    if case .named(let title) = event.kind {
+                        self?.take(SessionName(title), for: event.ideaID)
+                    }
                 }
             }
         }
@@ -1021,15 +1068,36 @@ final class Library {
         guard let idea = project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID }), idea.task.isEmpty,
             idea.title == IdeaNamer.blankTitle
         else { return }
-        let quickTitle = IdeaNamer.quickTitle(for: prompt)
-        updateIdea(ideaID) { $0.title = quickTitle }
-        Task {
-            guard let name = await IdeaNamer.title(for: prompt),
-                // Never over a name the user gave with /rename while this was on its way.
-                self.project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID })?.title == quickTitle
-            else { return }
-            updateIdea(ideaID) { $0.title = name }
+        updateIdea(ideaID) { $0.title = IdeaNamer.quickTitle(for: prompt) }
+    }
+
+    /// A session is called what its agent calls it (D52). The app has no rename of its own, so the user's
+    /// name, given with Claude's `/rename`, always wins.
+    private func take(_ name: SessionName, for ideaID: UUID) {
+        named.insert(ideaID)
+        guard let idea = project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID }),
+            name.isUsers || idea.isNamedByUser != true, idea.title != name.text || name.isUsers != (idea.isNamedByUser == true)
+        else { return }
+        updateIdea(ideaID) {
+            $0.title = name.text
+            if name.isUsers { $0.isNamedByUser = true }
         }
+    }
+
+    /// Sessions from before D52, and closed ones, take the names Claude has for them.
+    private func takeClaudeNames() async {
+        let closed = closedIdeas.map(\.idea).filter { $0.agent == .claude && $0.isNamedByUser != true }
+        let open = projects.flatMap(\.ideas).filter { $0.agent == .claude && $0.isNamedByUser != true }
+        let names = await conversationIndex.names(of: Set((closed + open).compactMap(\.sessionID)))
+        for idea in open { if let name = idea.sessionID.flatMap({ names[$0] }) { take(name, for: idea.id) } }
+        for index in closedIdeas.indices {
+            guard closedIdeas[index].idea.isNamedByUser != true,
+                let name = closedIdeas[index].idea.sessionID.flatMap({ names[$0] })
+            else { continue }
+            closedIdeas[index].idea.title = name.text
+            if name.isUsers { closedIdeas[index].idea.isNamedByUser = true }
+        }
+        scheduleSave()
     }
 
     /// After /clear the session is a new one: its old task isn't sent again when the app reopens, and the
@@ -1046,14 +1114,13 @@ final class Library {
     private func watchTranscript(_ file: URL, of ideaID: UUID) {
         guard transcripts[ideaID]?.file != file else { return }
         transcripts[ideaID] = (file, 0)
-        followRename(ideaID, after: [.zero])
+        followName(ideaID, after: [.zero])
     }
 
-    /// A session's tab takes the name the user gave it with Claude's `/rename`, and its Remote Control
-    /// button follows `/remote-control`. Neither command reaches a hook, so after each Return the app
-    /// reads what Claude has added to the transcript since its last look. The app has no rename of its
-    /// own, so Claude's name always wins.
-    private func followRename(_ ideaID: UUID, after delays: [Duration] = [.seconds(1), .seconds(4)]) {
+    /// A session's tab takes the name Claude has for it, and its Remote Control button follows
+    /// `/remote-control`. Neither reaches a hook, so after each Return the app reads what Claude has added
+    /// to the transcript since its last look.
+    private func followName(_ ideaID: UUID, after delays: [Duration] = [.seconds(1), .seconds(4)]) {
         guard transcripts[ideaID] != nil else { return }
         Task {
             for delay in delays {
@@ -1065,18 +1132,14 @@ final class Library {
                 transcripts[ideaID] = (file, found.end)
                 // The first look reads the whole transcript, where Remote Control is history.
                 if end > 0, let isOn = found.remoteControl { followRemoteControl(isOn, in: ideaID) }
-                guard var name = found.title, let project = project(containing: ideaID),
-                    let idea = project.ideas.first(where: { $0.id == ideaID })
-                else { continue }
+                guard let name = found.name, let project = project(containing: ideaID) else { continue }
                 // Sessions started before D30 have "project · title" saved as their Remote Control name.
                 let legacy = "\(project.name) · "
-                if name.hasPrefix(legacy), name.count > legacy.count { name.removeFirst(legacy.count) }
-                if idea.title != name || idea.isNamedByUser != true {
-                    updateIdea(ideaID) {
-                        $0.title = name
-                        $0.isNamedByUser = true
-                    }
-                }
+                let isLegacy = name.text.hasPrefix(legacy) && name.text.count > legacy.count
+                take(
+                    isLegacy
+                        ? SessionName(String(name.text.dropFirst(legacy.count)), isUsers: name.isUsers) : name,
+                    for: ideaID)
             }
         }
     }

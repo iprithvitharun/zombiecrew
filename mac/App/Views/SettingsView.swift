@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.remoteControl) private var remoteControl = true
     @AppStorage(SettingsKey.skipPermissions) private var skipPermissions = false
     @AppStorage(SettingsKey.holdSpaceToTalk) private var holdSpaceToTalk = true
+    @State private var notifies: Bool?
 
     var body: some View {
         Form {
@@ -27,6 +28,14 @@ struct SettingsView: View {
                 Text(
                     "New Claude sessions start with Remote Control, so you can open them in the Claude app on your phone. Turn it off for one session with the phone button on its tile."
                 )
+            }
+            Section {
+                LabeledContent("Notify you when a session needs you") {
+                    // macOS keeps this switch, so there's no second one here to disagree with it.
+                    Button(notifies == true ? "Change…" : "Turn On…") { openNotificationSettings() }
+                }
+            } footer: {
+                Text("When you're in another app. You can answer a question right in the notification.")
             }
             Section {
                 Toggle("Hold Space to talk to Claude", isOn: $holdSpaceToTalk)
@@ -54,6 +63,17 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+        .task { notifies = await library.notifier.isAllowed }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { notifies = await library.notifier.isAllowed }
+        }
+    }
+
+    private func openNotificationSettings() {
+        library.notifier.askPermission()
+        let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        guard let id = Bundle.main.bundleIdentifier, let url = URL(string: "\(page)?id=\(id)") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func isInstalled(_ kind: AgentKind) -> Bool {

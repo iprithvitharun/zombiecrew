@@ -9,7 +9,7 @@ public struct ClaudeConversation: Identifiable, Hashable, Sendable {
     public let id: String
     /// Where it was started, and where it has to resume.
     public let folder: String
-    /// Its `/rename` name, else its first prompt.
+    /// Its `/rename` name, else Claude's own title for it, else its first prompt.
     public let title: String
     public let firstPrompt: String
     public let lastUsed: Date
@@ -32,13 +32,13 @@ public struct ClaudeConversation: Identifiable, Hashable, Sendable {
 /// (D42). Three light sources:
 /// - `~/.claude/history.jsonl`, one line per prompt typed: the folder, the session and the time;
 /// - `~/.claude/sessions/<pid>.json`, one per running Claude: its session and name;
-/// - the end of each transcript (at most 1 MB), for the latest `/rename` name, remembered by size and
+/// - the end of each transcript (at most 1 MB), for the name Claude has for it, remembered by size and
 ///   date so a transcript is read again only when it grows.
 /// History is only a hint: a conversation is offered only if its transcript is filed under its folder
 /// and the folder still exists, since that's the only place Claude can resume it.
 public actor ClaudeConversationIndex {
     private let claudeHome: URL
-    private var titles: [String: (size: Int, modified: Date, title: String?)] = [:]
+    private var names: [String: (size: Int, modified: Date, name: SessionName?)] = [:]
     /// How much of a transcript's end is read for its name.
     static let tailBytes = 1 << 20
 
@@ -67,7 +67,7 @@ public actor ClaudeConversationIndex {
                 FileManager.default.fileExists(atPath: entry.folder)
             else { continue }
             let running = live[entry.id]
-            let name = running?.name ?? title(of: transcript)
+            let name = running?.name ?? self.name(of: transcript)?.text
             let prompt = Self.oneLine(entry.firstPrompt)
             found.append(
                 ClaudeConversation(
@@ -164,16 +164,21 @@ public actor ClaudeConversationIndex {
         return files
     }
 
-    /// The latest `/rename` name near the end of a transcript, read again only when the file changed.
-    func title(of transcript: URL) -> String? {
+    /// What Claude calls each of these conversations, for the ones that have a name.
+    public func names(of ids: Set<String>) -> [String: SessionName] {
+        transcriptFiles().filter { ids.contains($0.key) }.compactMapValues(name(of:))
+    }
+
+    /// The latest name near the end of a transcript, read again only when the file changed.
+    func name(of transcript: URL) -> SessionName? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: transcript.path),
             let size = (attributes[.size] as? NSNumber)?.intValue,
             let modified = attributes[.modificationDate] as? Date
         else { return nil }
-        if let cached = titles[transcript.path], cached.size == size, cached.modified == modified { return cached.title }
-        let title = Self.tail(of: transcript, size: size).flatMap(ClaudeTranscript.lastTitle(in:))
-        titles[transcript.path] = (size, modified, title)
-        return title
+        if let cached = names[transcript.path], cached.size == size, cached.modified == modified { return cached.name }
+        let name = Self.tail(of: transcript, size: size).flatMap(ClaudeTranscript.lastName(in:))
+        names[transcript.path] = (size, modified, name)
+        return name
     }
 
     // MARK: Helpers

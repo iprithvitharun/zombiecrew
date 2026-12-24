@@ -7,6 +7,7 @@ import HarmonicCore
 @MainActor @Observable
 final class IdeaSession {
     let ideaID: UUID
+    let agent: AgentKind
     /// What the agent is doing, and whether it needs the user. The rules are in `TurnState`.
     private(set) var turn = TurnState()
     var status: IdeaStatus { turn.status }
@@ -23,6 +24,8 @@ final class IdeaSession {
     @ObservationIgnored let terminal = AgentTerminal()
     @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored var onStatusChange: () -> Void = {}
+    /// What it needs from the user changed, or it needs nothing now.
+    @ObservationIgnored var onRequestChange: () -> Void = {}
     /// The user pressed Return in Claude, which may have been a `/rename`.
     @ObservationIgnored var onClaudeSubmit: () -> Void = {}
     /// The user emptied the prompt line, so a Remote Control change waiting on it can go ahead.
@@ -44,6 +47,7 @@ final class IdeaSession {
 
     init(idea: Idea) {
         ideaID = idea.id
+        agent = idea.agent
         sessionID = idea.sessionID
         if let question = idea.openQuestion {
             turn = TurnState(.needsYou, detail: .asksInText(question))
@@ -107,7 +111,8 @@ final class IdeaSession {
         set(.failed, .says(message))
     }
 
-    func start(_ plan: LaunchPlan, folder: URL, agent: AgentKind, remoteControl: Bool) {
+    func start(_ plan: LaunchPlan, folder: URL, remoteControl: Bool) {
+        let agent = agent
         isPreparing = false
         cancelWork()
         runningRemoteControl = agent == .claude ? remoteControl : nil
@@ -184,6 +189,15 @@ final class IdeaSession {
     /// The user says the question it ended with needs no answer.
     func dismissQuestion() { change { $0.dismissQuestion() } }
 
+    /// Sends an answer the user typed outside the terminal, as if it was typed there.
+    func answer(_ reply: String) {
+        // Marked as pasted, so the Return after it is a Return however long the text is. In one write, so
+        // nothing the user types can land between the two.
+        terminal.type("\u{1B}[200~\(reply)\u{1B}[201~\r")
+        change { $0.become(.working) }
+        waitForQuiet(agent)
+    }
+
     /// Ends the session for good. It's let go of once its agent has exited.
     func close() {
         isClosed = true
@@ -211,6 +225,7 @@ final class IdeaSession {
             onStatusChange()
         }
         if next.question != before.question { onSave() }
+        if next.status == .needsYou || before.status == .needsYou { onRequestChange() }
     }
 
     /// An agent that's silent, or hasn't taken its task, a few seconds after starting is waiting on

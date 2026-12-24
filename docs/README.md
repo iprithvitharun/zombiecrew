@@ -115,7 +115,7 @@ These were checked against this Mac on 9 Dec 2026: macOS 27.2.1, Xcode 27.2, Swi
 
 **Liquid Glass and everything visual:** see [design-system.md](design-system.md). Modules and data flow: see [architecture.md](architecture.md).
 
-**Optional naming help:** Apple's on-device model (the FoundationModels framework) can name ideas and branches from the task, for free and offline.
+**Names:** each tab takes the title its own agent gives the session (D52).
 
 ## How ideas work
 
