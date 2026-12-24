@@ -17,6 +17,17 @@ public enum FolderMatcher {
         return partial.count == 1 ? partial[0].url : nil
     }
 
+    /// Folders a search could mean, the closest names first: the one `folder(for:among:)` would pick, then
+    /// any whose name contains it.
+    public static func matches(for request: String, among folders: [URL], limit: Int = 5) -> [URL] {
+        let wanted = key(spokenName(in: request))
+        guard wanted.count >= 3 else { return [] }
+        return folders.map { (url: $0, key: key($0.lastPathComponent)) }
+            .filter { $0.key.contains(wanted) }
+            .sorted { ($0.key == wanted ? 0 : 1, $0.key.count, $0.key) < ($1.key == wanted ? 0 : 1, $1.key.count, $1.key) }
+            .prefix(limit).map(\.url)
+    }
+
     /// The request without the words people say around a folder's name: "open the meal planner repo"
     /// → "meal planner".
     public static func spokenName(in request: String) -> String {
@@ -37,11 +48,23 @@ public enum FolderMatcher {
 
     /// Folders to look in, one level down: where code usually lives, and wherever the user's
     /// projects already are.
+    ///
+    /// Search looks as you type, so it must never make macOS ask for permission (on 24 Dec that prompt
+    /// took the keyboard mid-word). The folders macOS guards are read only when a project already lives
+    /// in them: that project was opened, so the answer is known.
     public static func candidates(home: URL, projectPaths: [String]) -> [URL] {
+        let projects = projectPaths.map { URL(filePath: $0).standardizedFileURL.path }
+        let guarded = ["Documents", "Desktop", "Downloads"].map { home.appending(path: $0).standardizedFileURL.path }
+        func isAllowed(_ root: URL) -> Bool {
+            let path = root.standardizedFileURL.path + "/"
+            guard let folder = guarded.first(where: { path.hasPrefix($0 + "/") }) else { return true }
+            return projects.contains { $0.hasPrefix(folder + "/") }
+        }
         let roots =
-            ["Documents/GitHub", "Developer", "Projects", "Code", "code", "src", "Documents", "Desktop"]
+            (["Documents/GitHub", "Developer", "Projects", "Code", "code", "src", "Documents"]
             .map { home.appending(path: $0) }
-            + projectPaths.map { URL(filePath: $0).deletingLastPathComponent() }
+            + projects.map { URL(filePath: $0).deletingLastPathComponent() })
+            .filter(isAllowed)
         var seen = Set<String>()
         var found: [URL] = []
         for root in roots where seen.insert(root.standardizedFileURL.path).inserted {

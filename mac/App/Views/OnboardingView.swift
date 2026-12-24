@@ -14,7 +14,7 @@ struct OnboardingView: View {
             VStack(spacing: Spacing.xl) {
                 VStack(spacing: Spacing.s) {
                     Text(verbatim: AppInfo.name).textStyle(.display)
-                    Text("Try ideas side by side. Keep the one you like.")
+                    Text("Your coding agents, side by side.")
                         .textStyle(.heading)
                         .foregroundStyle(.secondary)
                 }

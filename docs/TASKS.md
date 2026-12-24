@@ -158,7 +158,7 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [x] Recently Closed: ⌘K, ⇧⌘T and the + menu; copies back from the Trash or rebuilt from the branch; conversations resume (D39)
 - [ ] Speak into the mic in the real app (needs Prithvi to allow the microphone and speech recognition)
 - [ ] Hover over tiles in the real app: the buttons fade in and the chip shifts once, without jitter
-- [ ] Tiles and the voice line in light mode
+- [x] Tiles in light mode
 - [ ] VoiceOver: the hidden tile buttons are only in the right-click menu; check that's enough
 
 ## M11 · Its own app (D29)
@@ -178,6 +178,17 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [ ] `docs/releasing.md` in the new repo, like Token Receipt's
 - [ ] Devlog entry once the first release is out
 - [ ] Later: Homebrew cask, releases from GitHub Actions
+
+## Rethink: one click back, one search, honest orange (D47–D51)
+- [x] App Nap froze every agent while the window was hidden: held off, and measured before and after (D47)
+- [x] Orange only for a question, until it's answered; `/clear`, usage limits and stopped turns are quiet (D48)
+- [x] Grid and one session, a click each way; result pane, Compare, layout picker and tab strip removed (D49)
+- [x] Search in the toolbar; Closed is one list by day (D49)
+- [x] Claude Code's own dictation in sessions; the Mac's newer recognizer in search (D50)
+- [x] Needs you reads the question: plain-text questions, offers, what a permission is for, Codex's approvals (D51)
+- [ ] Codex: quitting before its first turn ends loses the task, because it gives its conversation's id only then
+- [ ] Speak into search's microphone, and hold Space in a real Claude session (needs Prithvi's voice and the macOS prompt)
+- [ ] Live with it for a day at 15 or more sessions
 
 ## Checks before calling v1 done
 - [ ] Remote Control shows "<project> / <idea>" in claude.ai/code

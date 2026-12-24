@@ -2,7 +2,6 @@ import AgentKit
 import AppKit
 import HarmonicCore
 import HarmonicDesign
-import ResultKit
 import SwiftUI
 import Workspace
 
@@ -44,10 +43,8 @@ enum Scope: Hashable {
 enum Layout: String, CaseIterable {
     /// Every session's terminal at once.
     case grid
-    /// One session: its terminal, with its result beside it when you open it (D45).
+    /// One session's terminal, filling the window.
     case focus
-    /// Results side by side, to pick one to keep.
-    case compare
 }
 
 /// The app's state: projects, their ideas, and each idea's live session. One per app.
@@ -55,11 +52,7 @@ enum Layout: String, CaseIterable {
 final class Library {
     private(set) var projects: [Project] = []
     var scope: Scope? {
-        // Compare belongs to one project, so it doesn't follow you to a scope that can't show it.
-        didSet {
-            if layout == .compare, !canCompare { layout = .grid }
-            if scope != oldValue { openResultID = nil }
-        }
+        didSet { rememberView() }
     }
     private var selectedIdeaIDs: [Scope: UUID] = [:]
     private(set) var sessions: [UUID: IdeaSession] = [:]
@@ -67,36 +60,33 @@ final class Library {
     private(set) var hasDetectedAgents = false
     var layout = Layout.grid {
         didSet {
-            if layout != .focus { openResultID = nil }
             if layout == .grid, oldValue != .grid, let idea = selectedIdea { gridReveal = idea.id.uuidString }
-            if layout == .compare, oldValue != .compare {
-                Analytics.capture(.compareOpened(sessions: ideasInScope.count))
-            }
+            rememberView()
         }
     }
     var draft: SessionDraft?
     /// The grid's cell to scroll to, until the grid has (D46).
     var gridReveal: String?
-    var isShowingGoTo = false
+    /// The search field and its list (⌘K, D49).
+    @ObservationIgnored private(set) lazy var search = Search(library: self)
     /// Sessions closed recently, newest first, to reopen with their conversation (D39).
     var closedIdeas: [ClosedIdea] = []
-    /// Opening a folder by voice or by name (D37), while it's open.
-    var folderOpener: FolderOpener?
     /// Claude sessions held back while Claude asks, once, whether it may work in Harmonic's folders (D28).
     private(set) var awaitingTrust: [(ideaID: UUID, resume: Bool)] = []
     var isAskingTrust: Bool { !awaitingTrust.isEmpty }
     /// The user chose to answer in each session instead, until the app quits.
     @ObservationIgnored private var asksTrustPerSession = false
+    /// The new session's line is on screen, so it has the keyboard and the selection border. It's a tile in
+    /// the grid, so not while one session fills the window.
+    var isDrafting: Bool { draft != nil && layout == .grid }
     /// Something of Harmonic's own has the keyboard, so terminals don't take it back.
-    var isTyping: Bool { draft != nil || isShowingGoTo || folderOpener != nil }
-    /// The session whose result is open beside its terminal. Only opening it sets this, and it ends with
-    /// that look: the next session you expand is all terminal (D45).
-    private(set) var openResultID: UUID?
+    var isTyping: Bool { isDrafting || search.isOpen }
     var notice: Notice?
 
     let paths: AppPaths
     /// False when library.json couldn't be read, so we never overwrite data we didn't understand.
     @ObservationIgnored private var canSave = true
+    @ObservationIgnored private var isRestoringView = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var hooksTask: Task<Void, Never>?
     /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
@@ -120,6 +110,7 @@ final class Library {
         self.paths = paths
         load()
         try? Helper.install(paths: paths)
+        writeClaudeSettings()
         clearInbox()
         listenToHooks()
         listenToRequests()
@@ -163,16 +154,6 @@ final class Library {
         return ideas.first { $0.id == selectedIdeaIDs[scope] } ?? ideas.last
     }
 
-    /// Compare is about one project's results, so it needs two sessions in it with folders of their
-    /// own: two sessions in one real folder would show the same files twice (D42).
-    var canCompare: Bool {
-        guard let project = selectedProject, project.kind != .quick else { return false }
-        return Set(project.ideas.map { Copies.canonical($0.copyPath) }).count >= 2
-    }
-
-    /// The layout on screen: Compare falls back to the grid when there's nothing to compare.
-    var shownLayout: Layout { layout == .compare && !canCompare ? .grid : layout }
-
     /// Selects an idea without changing the layout. Pinned and All Sessions stay where they are. The
     /// grid scrolls to it, unless you clicked the tile itself, which shouldn't move under the pointer.
     func select(_ idea: Idea, byClicking: Bool = false) {
@@ -181,9 +162,12 @@ final class Library {
         case .pinned, .all: break
         case .project, nil: scope = .project(project.id)
         }
+        // Looking at a finished session, or moving on from one, is having seen it.
+        let left = selectedIdea
         if let scope { selectedIdeaIDs[scope] = idea.id }
-        if openResultID != idea.id { openResultID = nil }
+        for looked in [left?.id, idea.id].compactMap(\.self) { sessions[looked]?.seen() }
         if !byClicking { gridReveal = idea.id.uuidString }
+        rememberView()
     }
 
     /// Pins an idea to the Pinned board, or takes it off.
@@ -191,44 +175,17 @@ final class Library {
         updateIdea(idea.id) { $0.pinnedAt = $0.pinnedAt == nil ? .now : nil }
     }
 
-    /// Opens one idea on its own: its terminal fills the window.
+    /// Opens one session on its own: its terminal fills the window.
     func focus(_ idea: Idea) {
         select(idea)
         layout = .focus
     }
 
-    var isShowingResult: Bool {
-        shownLayout == .focus && openResultID != nil && openResultID == selectedIdea?.id && selectedResult != nil
+    /// Shows everything in a scope, as tiles.
+    func showAll(in scope: Scope) {
+        self.scope = scope
+        layout = .grid
     }
-
-    var selectedResult: ResultTarget? { selectedIdea.flatMap { sessions[$0.id]?.result } }
-
-    /// Opens an idea's result beside its terminal, and plays it if it's a video (D45).
-    func openResult(of idea: Idea) {
-        guard let session = sessions[idea.id], let result = session.result else { return }
-        Task {
-            // A local page whose server has stopped would open blank. Say so instead.
-            if await session.dropDeadServer() {
-                notice = Notice(
-                    message: String(
-                        localized:
-                            "\(result.label) isn't running anymore. Ask \(idea.agent.displayName) to start it again."))
-                return
-            }
-            if result.url.isFileURL, !FileManager.default.fileExists(atPath: result.url.path) {
-                session.forgetResult()
-                notice = Notice(message: String(localized: "\(result.label) was moved or deleted."))
-                return
-            }
-            // It may have closed while the server was checked.
-            guard sessions[idea.id] === session, session.result != nil else { return }
-            focus(idea)
-            session.opened()
-            openResultID = idea.id
-        }
-    }
-
-    func closeResult() { openResultID = nil }
 
     func selectIdea(at index: Int) {
         let ideas = ideasInScope
@@ -238,7 +195,7 @@ final class Library {
 
     /// Grid and Focus, back and forth, around the selected idea.
     func toggleFocus() {
-        layout = shownLayout == .focus ? .grid : .focus
+        layout = layout == .focus ? .grid : .focus
     }
 
     /// The Settings default when it's installed, signed in or not: its own CLI signs you in (D28).
@@ -288,25 +245,23 @@ final class Library {
     /// Shows a session wherever it is: in the current view if it's there, else in its project.
     func go(to idea: Idea) {
         if !ideasInScope.contains(where: { $0.id == idea.id }), let project = project(containing: idea.id) {
+            selectedIdea.flatMap { sessions[$0.id] }?.seen()
+            // Selected before it shows, or the project's last one would count as looked at.
+            selectedIdeaIDs[.project(project.id)] = idea.id
             scope = .project(project.id)
         }
         select(idea)
     }
 
-    // MARK: Projects
-
-    /// Opens the voice line and starts listening (D37). Choosing it again while it's open listens again.
-    func openByVoice() {
-        let opener = folderOpener ?? FolderOpener(library: self)
-        folderOpener = opener
-        #if DEBUG
-            // Test copies can try the rest without a microphone or its privacy prompts.
-            if ProcessInfo.processInfo.environment["HARMONIC_VOICE_TYPED"] != nil { return }
-        #endif
-        Task { await opener.listen() }
+    /// Goes to a session and opens it on its own: what picking it by name does, in the sidebar or in search.
+    func open(_ idea: Idea) {
+        go(to: idea)
+        layout = .focus
     }
 
-    /// Who's asked when a spoken folder isn't a clear name: the default agent if it can answer,
+    // MARK: Projects
+
+    /// Who's asked when a folder isn't found by name: the default agent if it can answer,
     /// else Claude Code or Codex, whichever is installed.
     var folderFindingAgent: AgentInstall? {
         let installed = agents.filter { $0.isInstalled && FolderFinder.canAsk($0.agent) }
@@ -341,7 +296,7 @@ final class Library {
 
     /// Takes a project out of Harmonic. Its folder and its ideas' copies stay on disk.
     func remove(_ project: Project) {
-        for idea in project.ideas { sessions.removeValue(forKey: idea.id)?.stop() }
+        for idea in project.ideas { sessions.removeValue(forKey: idea.id)?.close() }
         projects.removeAll { $0.id == project.id }
         if scope == .project(project.id) { scope = projects.first.map { .project($0.id) } }
         scheduleSave()
@@ -354,6 +309,7 @@ final class Library {
     func newSession(withoutProject: Bool = false) {
         if projects.isEmpty { scope = .project(makeQuickProject().id) }
         if layout != .grid { layout = .grid }
+        search.close()
         if draft == nil { draft = SessionDraft() }
         if withoutProject { draft?.pick = .none }
         draft?.focusRequest += 1
@@ -488,7 +444,6 @@ final class Library {
             // A new idea isn't pinned yet, so from Pinned it opens in its project, where you can see it.
             if scope == .pinned { scope = .project(project.id) }
             select(idea)
-            if layout == .compare { layout = .grid }
         }
         scheduleSave()
 
@@ -551,14 +506,22 @@ final class Library {
     /// real folder only stops: its folder stays exactly where it is (D42).
     func close(_ idea: Idea) {
         guard let project = project(containing: idea.id) else { return }
+        // Closing the one session on screen goes back to the others, not to whichever is next.
+        if layout == .focus, selectedIdea?.id == idea.id { layout = .grid }
+        // The one that moves into its place is selected next, not one at the far end.
+        let shown = ideasInScope
+        if let scope, selectedIdea?.id == idea.id, let place = shown.firstIndex(where: { $0.id == idea.id }) {
+            let next = shown.indices.contains(place + 1) ? place + 1 : place - 1
+            selectedIdeaIDs[scope] = shown.indices.contains(next) ? shown[next].id : nil
+        }
         let idea = current(idea)
-        sessions.removeValue(forKey: idea.id)?.stop()
+        sessions.removeValue(forKey: idea.id)?.close()
         update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
         guard Copies.isDisposable(idea, of: project) else {
             let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
             remember(closed)
             scheduleSave()
-            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Idea")) {
+            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Session")) {
                 [weak self] in
                 self?.reopen(closed)
             }
@@ -579,7 +542,7 @@ final class Library {
             let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: trashed?.path)
             remember(closed)
             scheduleSave()
-            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Idea")) {
+            offerUndo(String(localized: "Closed “\(idea.title)”"), named: String(localized: "Close Session")) {
                 [weak self] in
                 self?.reopen(closed)
             }
@@ -597,6 +560,13 @@ final class Library {
             return
         }
         guard !project.ideas.contains(where: { $0.id == closed.id }) else { return }
+        // Its conversation may be open already, resumed in another session: two agents can't share one.
+        if closed.idea.isInPlace, let open = openIdea(resuming: closed.idea.sessionID) {
+            closedIdeas.removeAll { $0.id == closed.id }
+            go(to: open)
+            scheduleSave()
+            return
+        }
         // A session that worked in place comes back there, so not while another session works in that folder (D42).
         if closed.idea.isInPlace, let occupant = occupant(of: project) {
             notice = Notice(
@@ -610,7 +580,6 @@ final class Library {
         Task {
             do {
                 let filesCameBack = try await Copies.reopen(closed, in: project)
-                if layout == .compare { layout = .grid }
                 restore(closed.idea, to: project.id)
                 if !filesCameBack {
                     notice = Notice(
@@ -646,7 +615,7 @@ final class Library {
 
     /// Recent Claude conversations that aren't already sessions here, open or closed, for ⌘K.
     func conversationsToBringIn() async -> [ClaudeConversation] {
-        let known = Set(projects.flatMap(\.ideas).compactMap(\.sessionID) + closedIdeas.compactMap(\.idea.sessionID))
+        let known = Set(projects.flatMap(\.ideas).compactMap(conversationID(of:)) + closedIdeas.compactMap(\.idea.sessionID))
         let found = await conversationIndex.recent(excluding: [paths.root.path])
         return found.filter { !known.contains($0.id) }
     }
@@ -655,7 +624,7 @@ final class Library {
     /// started in, the only place Claude can find it, so it works there in place: in the project that
     /// holds that folder, or a new one for it, or with no project when it's the home folder.
     func bringIn(_ conversation: ClaudeConversation) {
-        if let open = projects.lazy.flatMap(\.ideas).first(where: { $0.sessionID == conversation.id }) {
+        if let open = openIdea(resuming: conversation.id) {
             go(to: open)
             return
         }
@@ -703,7 +672,6 @@ final class Library {
             update(project.id) { $0.ideas.append(idea) }
             makeSession(for: idea)
             scope = .project(project.id)
-            if layout == .compare { layout = .grid }
             select(idea)
             scheduleSave()
             launch(idea.id, resume: true)
@@ -748,7 +716,6 @@ final class Library {
                 ))
             return
         }
-        if layout == .compare { layout = .grid }
         if let branch = idea.branch, let base = project.baseBranch {
             select(idea)
             activate(idea)
@@ -770,14 +737,14 @@ final class Library {
         }
         do {
             let original = try Copies.keep(idea, of: project)
-            sessions.removeValue(forKey: idea.id)?.stop()
+            sessions.removeValue(forKey: idea.id)?.close()
             update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             scheduleSave()
             Analytics.capture(.sessionKept(repo: false))
             offerUndo(
                 String(localized: "Kept “\(idea.title)”. The original is in the Trash."),
-                named: String(localized: "Keep Idea")
+                named: String(localized: "Keep Session")
             ) { [weak self] in
                 try Copies.undoKeep(idea, of: project, original: original)
                 self?.restore(idea, to: project.id)
@@ -815,7 +782,20 @@ final class Library {
     func detectAgents() async {
         agents = await AgentDetector.detect()
         hasDetectedAgents = true
+        if let version = agents.first(where: { $0.agent == .claude })?.version {
+            UserDefaults.standard.set(version, forKey: SettingsKey.claudeVersion)
+            writeClaudeSettings()
+        }
         Analytics.activeToday(agents: agents.filter(\.isInstalled).map(\.agent))
+    }
+
+    /// The hooks and settings every Claude session starts with. Written with the Claude version found last
+    /// time, so sessions that start before it's looked up again still get every hook it knows.
+    func writeClaudeSettings() {
+        let defaults = UserDefaults.standard
+        try? Helper.installClaudeSettings(
+            paths: paths, claudeVersion: defaults.string(forKey: SettingsKey.claudeVersion),
+            holdSpaceToTalk: defaults.bool(forKey: SettingsKey.holdSpaceToTalk))
     }
 
     /// Whether this session opens from the phone: its own choice, or the setting for new sessions.
@@ -945,13 +925,8 @@ final class Library {
             updateIdea(ideaID) { $0.remoteControl = options.remoteControl }
         }
         let plan = AgentLauncher.plan(for: idea, in: project, resume: resume, options: options, paths: paths)
-        // In the home folder every file you save anywhere would look like this session's result (D42),
-        // and in the shared folder every other quick session's would.
-        let folder = Copies.canonical(idea.copyPath)
-        let isShared = folder == Copies.canonical(NSHomeDirectory()) || folder == Copies.canonical(AppPaths.workspace.path)
         session.start(
-            plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl,
-            watchesFolder: !isShared)
+            plan, folder: URL(filePath: idea.copyPath), agent: idea.agent, remoteControl: options.remoteControl)
     }
 
     /// Claude asks "Do you trust this folder?" in every new copy unless a folder above it is trusted.
@@ -990,7 +965,7 @@ final class Library {
         let session = IdeaSession(idea: idea)
         session.onSave = { [weak self] in self?.scheduleSave() }
         session.onStatusChange = { [weak self] in self?.statusChanged(session) }
-        session.onOpenResult = { [weak self] in self?.openResult(of: idea) }
+        session.onConversationCleared = { [weak self] in self?.conversationCleared(idea.id) }
         session.onClear = { [weak self] in self?.switchIfWaiting(idea.id) }
         session.onClaudeSubmit = { [weak self] in self?.followRename(idea.id) }
         sessions[idea.id] = session
@@ -1000,15 +975,21 @@ final class Library {
     private func restore(_ idea: Idea, to projectID: UUID) {
         update(projectID) { $0.ideas.append(idea) }
         makeSession(for: idea)
-        select(idea)
+        go(to: idea)
         scheduleSave()
+    }
+
+    private func updateBadge() {
+        let waiting = sessions.values.filter { $0.status == .needsYou }.count
+        NSApplication.shared.dockTile.badgeLabel = waiting > 0 ? "\(waiting)" : nil
     }
 
     /// The Dock badge counts ideas that need you; the Dock icon bounces once when one starts to.
     private func statusChanged(_ session: IdeaSession) {
-        let waiting = sessions.values.filter { $0.status == .needsYou }.count
-        NSApp.dockTile.badgeLabel = waiting > 0 ? "\(waiting)" : nil
+        updateBadge()
         if session.status == .needsYou, !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        // When its agent last did something, which is the order search lists sessions in.
+        if session.status != .idle { updateIdea(session.ideaID) { $0.lastActiveAt = .now } }
         switchIfWaiting(session.ideaID)
     }
 
@@ -1026,7 +1007,7 @@ final class Library {
             for await files in FolderWatcher.changes(in: inbox) {
                 for file in files {
                     guard let event = HookEvent.take(file) else { continue }
-                    self?.sessions[event.ideaID]?.handle(event.kind, message: event.message)
+                    self?.sessions[event.ideaID]?.handle(event.kind)
                     if let path = event.transcriptPath { self?.watchTranscript(URL(filePath: path), of: event.ideaID) }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt { self?.nameBlankSession(event.ideaID, from: prompt) }
@@ -1048,6 +1029,15 @@ final class Library {
                 self.project(containing: ideaID)?.ideas.first(where: { $0.id == ideaID })?.title == quickTitle
             else { return }
             updateIdea(ideaID) { $0.title = name }
+        }
+    }
+
+    /// After /clear the session is a new one: its old task isn't sent again when the app reopens, and the
+    /// next thing you ask names it, unless the name is your own (D48).
+    private func conversationCleared(_ ideaID: UUID) {
+        updateIdea(ideaID) {
+            $0.task = ""
+            if $0.isNamedByUser != true { $0.title = IdeaNamer.blankTitle }
         }
     }
 
@@ -1081,7 +1071,12 @@ final class Library {
                 // Sessions started before D30 have "project · title" saved as their Remote Control name.
                 let legacy = "\(project.name) · "
                 if name.hasPrefix(legacy), name.count > legacy.count { name.removeFirst(legacy.count) }
-                if idea.title != name { updateIdea(ideaID) { $0.title = name } }
+                if idea.title != name || idea.isNamedByUser != true {
+                    updateIdea(ideaID) {
+                        $0.title = name
+                        $0.isNamedByUser = true
+                    }
+                }
             }
         }
     }
@@ -1104,7 +1099,7 @@ final class Library {
     private func load() {
         guard FileManager.default.fileExists(atPath: paths.library.path) else { return }
         do {
-            let file = try LibraryFile.decode(Data(contentsOf: paths.library))
+            let file = Copies.restoringInPlace(try LibraryFile.decode(Data(contentsOf: paths.library)))
             projects = file.projects
             let cutoff = Date.now.addingTimeInterval(-ClosedIdea.keptFor)
             closedIdeas = Array(file.closed.filter { $0.closedAt >= cutoff }.prefix(ClosedIdea.limit))
@@ -1117,8 +1112,46 @@ final class Library {
             )
             return
         }
-        scope = (openProjects.first ?? projects.first).map { .project($0.id) }
         for idea in projects.flatMap(\.ideas) { makeSession(for: idea) }
+        // Questions from last time are still open.
+        Task { updateBadge() }
+        restoreView()
+    }
+
+    // MARK: Where you were
+
+    /// What's on screen, so the app reopens there. After an update that's the sessions you were using.
+    private func rememberView() {
+        guard !isRestoringView else { return }
+        let defaults = UserDefaults.standard
+        let place: String? =
+            switch scope {
+            case .pinned: "pinned"
+            case .all: "all"
+            case .project(let id): id.uuidString
+            case nil: nil
+            }
+        defaults.set(place, forKey: SettingsKey.lastScope)
+        defaults.set(layout.rawValue, forKey: SettingsKey.lastLayout)
+        defaults.set(selectedIdea?.id.uuidString, forKey: SettingsKey.lastSession)
+    }
+
+    private func restoreView() {
+        isRestoringView = true
+        defer { isRestoringView = false }
+        let defaults = UserDefaults.standard
+        let place = defaults.string(forKey: SettingsKey.lastScope)
+        let fallback = (openProjects.first ?? projects.first).map { Scope.project($0.id) }
+        scope =
+            switch place {
+            case "pinned" where !pinnedIdeas.isEmpty: .pinned
+            case "all": .all
+            default: projects.first { $0.id.uuidString == place }.map { .project($0.id) } ?? fallback
+            }
+        let last = defaults.string(forKey: SettingsKey.lastSession)
+        guard let scope, let idea = ideasInScope.first(where: { $0.id.uuidString == last }) else { return }
+        selectedIdeaIDs[scope] = idea.id
+        layout = defaults.string(forKey: SettingsKey.lastLayout).flatMap(Layout.init) ?? .grid
     }
 
     /// Writes are batched: 300 ms after the last change.
@@ -1152,9 +1185,24 @@ final class Library {
         guard let session = sessions[idea.id] else { return idea }
         var idea = idea
         idea.sessionID = session.sessionID
-        idea.result = session.result?.storedValue
-        idea.locksResult = session.locksResult ? true : nil
+        idea.openQuestion = session.openQuestion
         return idea
+    }
+
+    /// The conversation a session is in now. Its saved record only catches up when the library is written.
+    func conversationID(of idea: Idea) -> String? {
+        if let session = sessions[idea.id] { session.sessionID } else { idea.sessionID }
+    }
+
+    /// The open session that has this Claude conversation. Asks the live sessions, since `/resume`
+    /// changes theirs before `projects` hears of it.
+    private func openIdea(resuming sessionID: String?) -> Idea? {
+        guard let sessionID else { return nil }
+        return projects.lazy.flatMap(\.ideas).first { self.conversationID(of: $0) == sessionID }
+    }
+
+    func idea(_ id: UUID) -> Idea? {
+        projects.lazy.flatMap(\.ideas).first { $0.id == id }
     }
 
     func project(containing ideaID: UUID) -> Project? {
@@ -1186,10 +1234,19 @@ enum SettingsKey {
     static let skipPermissions = "skipPermissions"
     /// Anonymous usage counts (D29): on unless turned off in Settings.
     static let shareUsage = "shareUsage"
+    /// Claude's own dictation in its prompt (D50).
+    static let holdSpaceToTalk = "holdSpaceToTalk"
+    /// The Claude Code version found last time, which says which hooks it knows.
+    static let claudeVersion = "claudeVersion"
+    /// Where you were when the app last quit.
+    static let lastScope = "lastScope"
+    static let lastLayout = "lastLayout"
+    static let lastSession = "lastSession"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
             defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
+            holdSpaceToTalk: true,
         ])
     }
 }

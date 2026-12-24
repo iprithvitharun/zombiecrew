@@ -42,16 +42,14 @@ public enum Shapes {
 /// Fixed sizes of Harmonic's parts. See design-system.md › Space › Fixed metrics.
 public enum Metrics {
     public static let sidebarWidth: (ideal: CGFloat, min: CGFloat, max: CGFloat) = (236, 200, 320)
-    /// Focus: the terminal gets the larger share; the result pane can be dragged wider or hidden.
-    public static let focusTerminalWidth: (ideal: CGFloat, min: CGFloat) = (720, 420)
-    public static let focusResultWidth: (ideal: CGFloat, min: CGFloat) = (480, 320)
     /// A grid tile never gets shorter than this; past it, the grid scrolls. It leaves the terminal
     /// about 20 lines: an agent's own input box and status line take about 8, and a terminal much
     /// shorter than its live area can't redraw cleanly (17 Dec: at 240, eight tiles got 11 lines).
     public static let tileMinHeight: CGFloat = 380
     /// Narrower than this and an agent's terminal gets too few columns; the grid drops a column instead.
-    public static let tileMinWidth: CGFloat = 320
-    /// A tile's header and result line.
+    /// About 42 characters a line, and two tiles side by side in the smallest window.
+    public static let tileMinWidth: CGFloat = 350
+    /// A tile's header.
     public static let tileHeaderHeight: CGFloat = 36
     public static let windowDefault = CGSize(width: 1280, height: 800)
     public static let windowMinimum = CGSize(width: 960, height: 600)
@@ -70,19 +68,17 @@ public enum Metrics {
     public static let needsYouGlow: CGFloat = 6
     /// A keycap's minimum side.
     public static let keyCap: CGFloat = 18
-    /// How far the result's status bar sits from the result's bottom edge.
-    public static let accessoryInset: CGFloat = 12
-    public static let ideaTabHeight: CGFloat = 28
-    /// The result chip in a tile's header (D36), and the most of its name it shows before eliding.
-    public static let resultChipHeight: CGFloat = 22
-    public static let resultChipLabelMaxWidth: CGFloat = 180
-    /// Long idea titles truncate rather than push other tabs away.
-    public static let ideaTabMaxWidth: CGFloat = 200
+    /// A chip you can pick, such as an agent on a new session or a filter in search.
+    public static let chipHeight: CGFloat = 28
     /// The new-idea field and onboarding column.
     public static let promptWidth: CGFloat = 560
-    /// The Go To palette (D28): its width, and how tall its list grows before scrolling.
-    public static let paletteWidth: CGFloat = 520
-    public static let paletteListMaxHeight: CGFloat = 360
+    /// Search (D49): the field in the toolbar, and the list under it, which scrolls past this height.
+    public static let searchFieldWidth: CGFloat = 260
+    public static let searchFieldHeight: CGFloat = 28
+    public static let searchListWidth: CGFloat = 540
+    public static let searchListMaxHeight: CGFloat = 480
+    public static let searchRowHeight: CGFloat = 44
+    public static let searchIconWidth: CGFloat = 16
 }
 
 /// How the session grids tile (D24). Up to four sessions stand side by side as tall columns; more

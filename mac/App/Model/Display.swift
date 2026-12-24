@@ -1,3 +1,4 @@
+import AgentKit
 import HarmonicCore
 import HarmonicDesign
 import SwiftUI
@@ -30,4 +31,54 @@ extension Project {
     }
 
     var tint: ProjectHue { ProjectHue(rawValue: hue) ?? .blue }
+}
+
+extension IdeaSession {
+    /// What the session is doing, in a few words, or nil when there's nothing to say. No clock: Claude
+    /// shows its own (D30).
+    var note: String? {
+        switch status {
+        case .working: detail ?? String(localized: "Working")
+        case .needsYou: detail ?? String(localized: "Needs you")
+        case .done: detail ?? String(localized: "Done")
+        case .failed: detail ?? String(localized: "Failed")
+        // Closed agents say so on the bar that starts them again.
+        case .idle: isRunning ? detail : nil
+        }
+    }
+
+    /// One plain line with the status: what it wants, asks or offers.
+    var detail: String? {
+        switch turn.detail {
+        case .asks(let request): request.words
+        case .asksInText(let text), .offers(let text), .says(let text): text
+        case .waitsForAgents(1): String(localized: "Waiting for an agent")
+        case .waitsForAgents(let count): String(localized: "Waiting for \(count) agents")
+        case nil: nil
+        }
+    }
+}
+
+extension AgentRequest {
+    var words: String {
+        switch want {
+        case .run(let command): String(localized: "Wants to run \(command)")
+        case .edit(let file): String(localized: "Wants to edit \(file)")
+        case .read(let file): String(localized: "Wants to read \(file)")
+        case .visit(let site): String(localized: "Wants to open \(site)")
+        case .use(let tool): String(localized: "Wants to use \(tool)")
+        case .approvePlan: String(localized: "Has a plan for you to approve")
+        case .answer(let question): question.isEmpty ? String(localized: "Asks you something") : question
+        case .message(let message): Self.withoutName(message)
+        }
+    }
+
+    /// "Claude needs your permission" → "Needs your permission": it's always about this session.
+    private static func withoutName(_ message: String) -> String {
+        for name in ["Claude Code ", "Claude ", "Codex "] where message.hasPrefix(name) {
+            let rest = message.dropFirst(name.count)
+            return rest.prefix(1).uppercased() + rest.dropFirst()
+        }
+        return message.isEmpty ? String(localized: "Needs you") : message
+    }
 }

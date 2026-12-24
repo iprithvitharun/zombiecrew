@@ -51,8 +51,9 @@ struct DesignDecisionTests {
         #expect(
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 12].map { Tiling.columns(for: $0, width: wide) }
                 == [1, 2, 3, 4, 3, 3, 4, 4, 3, 4])
-        // 1,000 pt fits three tiles: four become 2×2 rather than three and one.
-        #expect([3, 4, 6, 8].map { Tiling.columns(for: $0, width: 1000) } == [3, 2, 3, 3])
+        // 1,200 pt fits three tiles: four become 2×2 rather than three and one.
+        #expect([3, 4, 6, 8].map { Tiling.columns(for: $0, width: 1200) } == [3, 2, 3, 3])
+        #expect([3, 4, 6, 8].map { Tiling.columns(for: $0, width: 1000) } == [2, 2, 2, 2])
         #expect(Tiling.columns(for: 3, width: 200) == 1)
     }
 }

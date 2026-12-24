@@ -4,17 +4,30 @@ import HarmonicCore
 /// Something an idea's agent told us through a hook (D16). Status never comes from parsing output.
 public struct HookEvent: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case working
-        /// Claude wants something, like a permission. `atPrompt` is its reminder that it has waited at
-        /// its prompt for a minute (`idle_prompt`): between turns, where the app may type a command.
-        case needsYou(message: String?, atPrompt: Bool = false)
-        case done
-        /// Claude started a new conversation, at launch or after /clear. It has nothing to resume
-        /// until the user sends something, so its ID comes with the first prompt instead.
-        case started
+        /// Going on, because of a prompt, or `byUser: false`, because something Claude started has ended.
+        case working(byUser: Bool)
+        /// A tool is over, so it was allowed to run. `byItself` is false for one of Claude's own agents.
+        case usedTool(id: Int, byItself: Bool)
+        /// Claude ended its turn, but agents it started are still going. It carries on when they finish.
+        case waitingForAgents(Int, asking: ClosingQuestion?)
+        /// Claude can't go on without an answer: a permission, or a question of its own.
+        case asks(AgentRequest)
+        /// Claude's reminder, a minute after it finished, that it's at its prompt (`idle_prompt`). It
+        /// wants nothing, and comes even when the conversation was just cleared (D48).
+        case atPrompt
+        /// The turn is over, with the question the agent ended it with, if any (D51).
+        case done(asking: ClosingQuestion?)
+        /// The user stopped the turn, or it was stopped for them.
+        case interrupted
+        /// A usage limit ended the turn. Claude carries on by itself at the reset, unless told not to.
+        case limited(message: String?)
+        /// Another error from Claude's servers ended the turn, such as being signed out.
+        case errored(message: String?)
+        /// Claude started a new conversation, at launch or, when `cleared`, after /clear. It has nothing
+        /// to resume until the user sends something, so its ID comes with the first prompt instead.
+        case started(cleared: Bool)
         /// A conversation that can be resumed by this ID.
         case session(id: String)
-        case show(target: String)
     }
 
     public let ideaID: UUID
@@ -28,20 +41,15 @@ public struct HookEvent: Equatable, Sendable {
     public let sessionID: String?
     /// Claude's transcript for the session, which every Claude hook names. Read for `/rename`.
     public let transcriptPath: String?
-    /// What the agent said to end its turn, when the event carries it. Read only for the files it says
-    /// it made (D45). It's the hook's own field, never terminal text (D16).
-    public let message: String?
 
     public init(
-        ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
-        message: String? = nil
+        ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil
     ) {
         self.ideaID = ideaID
         self.kind = kind
         self.prompt = prompt
         self.sessionID = sessionID
         self.transcriptPath = transcriptPath
-        self.message = message
     }
 
     /// Reads one event file from the inbox (`<idea>.<event>.<unique>.json`) and deletes it.
@@ -60,25 +68,32 @@ public struct HookEvent: Equatable, Sendable {
         let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let kind: Kind? =
             switch fields[1] {
-            case "prompt", "tool": .working
-            case "notification":
-                .needsYou(
-                    message: payload["message"] as? String,
-                    atPrompt: payload["notification_type"] as? String == "idle_prompt")
-            case "stop": .done
+            case "prompt": .working(byUser: !isOwnNews(payload))
+            case "permission": .asks(AgentRequest(permission: payload))
+            // Stopping a turn ends its tool too, after the news that it was stopped.
+            case "tool":
+                payload["is_interrupt"] as? Bool == true
+                    ? nil : .usedTool(id: AgentRequest.id(of: payload), byItself: payload["agent_id"] == nil)
+            case "notification": notification(payload)
+            case "stop": stopped(payload)
+            case "stop-failure":
+                payload["error"] as? String == "rate_limit"
+                    ? .limited(message: shortLimit(payload["last_assistant_message"] as? String))
+                    : .errored(message: payload["last_assistant_message"] as? String)
+            case "interrupt": .interrupted
             case "session":
                 switch payload["source"] as? String {
-                case "startup", "clear": .started
+                case "startup": .started(cleared: false)
+                case "clear": .started(cleared: true)
                 default: (payload["session_id"] as? String).map { .session(id: $0) }
                 }
-            case "show": String(data: data, encoding: .utf8).map { .show(target: $0) }
-            case "codex": payload["type"] as? String == "agent-turn-complete" ? .done : nil
+            case "codex": codexTurn(payload)
             default: nil
             }
         let prompt: String? =
             switch fields[1] {
             // A skill or custom command (`/review`) runs a turn like any prompt, but isn't a name.
-            case "prompt": (payload["prompt"] as? String).flatMap { slashCommand($0) == nil ? $0 : nil }
+            case "prompt": isOwnNews(payload) ? nil : (payload["prompt"] as? String).flatMap { slashCommand($0) == nil ? $0 : nil }
             case "codex": (payload["input-messages"] as? [String])?.first
             default: nil
             }
@@ -90,19 +105,74 @@ public struct HookEvent: Equatable, Sendable {
             default: nil
             }
         let transcript = payload["transcript_path"] as? String
-        let message: String? =
-            switch fields[1] {
-            case "stop": payload["last_assistant_message"] as? String
-            case "codex" where kind == .done: payload["last-assistant-message"] as? String
-            default: nil
-            }
         return kind.map {
             HookEvent(
                 ideaID: ideaID, kind: $0, prompt: prompt?.isEmpty == false ? prompt : nil,
                 sessionID: sessionID?.isEmpty == false ? sessionID : nil,
-                transcriptPath: transcript?.isEmpty == false ? transcript : nil,
-                message: message?.isEmpty == false ? message : nil)
+                transcriptPath: transcript?.isEmpty == false ? transcript : nil)
         }
+    }
+
+    /// Claude notifies for many reasons, and only some mean it's stuck without you (D48). News, such as
+    /// signing in or a background agent finishing, is no reason to turn a session orange.
+    private static func notification(_ payload: [String: Any]) -> Kind? {
+        let message = payload["message"] as? String
+        return switch payload["notification_type"] as? String {
+        case "idle_prompt": .atPrompt
+        case "quota_auto_resume_fired": .working(byUser: false)
+        case "quota_auto_resume_disabled": .limited(message: message)
+        case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input",
+            // The limit reset while the Mac slept: Claude waits for Return.
+            "quota_auto_resume_stale":
+            .asks(AgentRequest(.message(message ?? "")))
+        // Claude Code from before notifications had types.
+        case nil: message?.localizedCaseInsensitiveContains("waiting for your input") == true
+            ? .atPrompt : .asks(AgentRequest(.message(message ?? "")))
+        default: nil
+        }
+    }
+
+    private static func stopped(_ payload: [String: Any]) -> Kind {
+        let question = (payload["last_assistant_message"] as? String).flatMap(ClosingQuestion.init(in:))
+        return runningAgents(payload).map { .waitingForAgents($0, asking: question) } ?? .done(asking: question)
+    }
+
+    /// Claude is also prompted by its own news: a background command ended, or one of its agents reports
+    /// back. Nobody typed that.
+    private static func isOwnNews(_ payload: [String: Any]) -> Bool {
+        guard let prompt = payload["prompt"] as? String else { return false }
+        return prompt.hasPrefix("<task-notification>") || prompt.hasPrefix("<agent-message")
+    }
+
+    /// Codex names each task in a turn of its own, which it reports like any other: it's over while the
+    /// real one still works, and its conversation isn't the one to resume (24 Dec, Codex 0.175).
+    private static func codexTurn(_ payload: [String: Any]) -> Kind? {
+        guard payload["type"] as? String == "agent-turn-complete" else { return nil }
+        let reply = payload["last-assistant-message"] as? String
+        let fields = reply.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        if let fields, Array(fields.keys) == ["title"] { return nil }
+        return .done(asking: reply.flatMap(ClosingQuestion.init(in:)))
+    }
+
+    /// How many agents Claude is still waiting for as its turn ends. Commands don't count: a dev server
+    /// runs for as long as the session does. Nor do teammates, who stay on when they have nothing to do.
+    private static func runningAgents(_ payload: [String: Any]) -> Int? {
+        let tasks = payload["background_tasks"] as? [[String: Any]] ?? []
+        let agents = tasks.filter { task in
+            ["subagent", "workflow", "cloud session"].contains(task["type"] as? String)
+                && task["status"] as? String == "running"
+        }
+        return agents.isEmpty ? nil : agents.count
+    }
+
+    /// "You've hit your 5-hour limit · resets 7pm (Asia/Calcutta) · out of usage credits" → "5-hour
+    /// limit, resets 7pm": what a tile's header has room for. Anything else comes through as it is.
+    static func shortLimit(_ message: String?) -> String? {
+        guard let message,
+            let match = message.firstMatch(of: /hit your (.+? limit)(?:.*?resets ([^(·]+))?/)
+        else { return message }
+        let reset = match.output.2.map { $0.trimmingCharacters(in: .whitespaces) }
+        return [String(match.output.1), reset.map { "resets \($0)" }].compactMap(\.self).joined(separator: ", ")
     }
 
     /// The command's name when a prompt is a slash command (`/review 12` → `review`). A message that
@@ -125,7 +195,26 @@ public enum Helper {
         try script.write(to: paths.helper, atomically: true, encoding: .utf8)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: paths.helper.path)
         try linkLegacyName(paths: paths)
-        try claudeSettings(helper: paths.helper.path).write(to: paths.claudeSettings, options: .atomic)
+        try installClaudeSettings(paths: paths, claudeVersion: nil)
+    }
+
+    /// Written again once Claude's version is known, and when a setting that's part of it changes.
+    public static func installClaudeSettings(
+        paths: AppPaths, claudeVersion: String?, holdSpaceToTalk: Bool = true
+    ) throws {
+        try claudeSettings(
+            helper: paths.helper.path, reportsEveryEnding: reportsEveryEnding(claudeVersion),
+            holdSpaceToTalk: holdSpaceToTalk
+        ).write(to: paths.claudeSettings, options: .atomic)
+    }
+
+    /// Whether this Claude Code knows the `Interrupt` hook, new in 2.1.335. An older one opens every
+    /// session with a warning about a hook it doesn't know, so it isn't told about it.
+    static func reportsEveryEnding(_ version: String?) -> Bool {
+        guard let numbers = version?.firstMatch(of: /(\d+)\.(\d+)\.(\d+)/)?.output,
+            let major = Int(numbers.1), let minor = Int(numbers.2), let patch = Int(numbers.3)
+        else { return false }
+        return [major, minor, patch].lexicographicallyPrecedes([2, 1, 335]) == false
     }
 
     /// The command was `harmonic` before D43. Conversations that began then were told that name, so
@@ -141,12 +230,21 @@ public enum Helper {
     }
 
     /// Hooks add to the user's own Claude hooks; `--settings` merges rather than replaces. Listing
-    /// sessions and projects only reads, so Claude may run those without asking (D31).
-    static func claudeSettings(helper: String) throws -> Data {
-        let events = [
+    /// sessions and projects only reads, so Claude may run those without asking (D31). `voice` is
+    /// Claude's own dictation: hold Space in its prompt and talk (D50).
+    static func claudeSettings(
+        helper: String, reportsEveryEnding: Bool = true, holdSpaceToTalk: Bool = true
+    ) throws -> Data {
+        var events = [
             "SessionStart": "session", "UserPromptSubmit": "prompt", "PostToolUse": "tool",
             "Notification": "notification", "Stop": "stop",
         ]
+        if reportsEveryEnding {
+            events["StopFailure"] = "stop-failure"
+            events["Interrupt"] = "interrupt"
+            events["PermissionRequest"] = "permission"
+            events["PostToolUseFailure"] = "tool"
+        }
         let hooks = events.mapValues { event in
             [["hooks": [["type": "command", "command": "\(helper.shellQuoted) hook \(event)"]]]]
         }
@@ -154,8 +252,10 @@ public enum Helper {
             "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
             "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
         ]
-        return try JSONSerialization.data(
-            withJSONObject: ["hooks": hooks, "permissions": ["allow": reading]], options: [.prettyPrinted, .sortedKeys])
+        var settings: [String: Any] = ["hooks": hooks, "permissions": ["allow": reading]]
+        // Left out when it's off here, so a `/voice` the user turned on themselves still counts.
+        if holdSpaceToTalk { settings["voice"] = ["enabled": true, "mode": "hold"] as [String: Any] }
+        return try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
     }
 
     /// Hook events go to the inbox as one file each, written to a hidden name and renamed, so the app
@@ -207,9 +307,8 @@ public enum Helper {
 
         case "$1" in
           show)
-            [ -n "$2" ] || { echo "usage: crew show <file or url>" >&2; exit 2; }
-            case "$2" in http://*|https://*|/*) target="$2" ;; *) target="$PWD/$2" ;; esac
-            printf '%s' "$target" | post show ;;
+            # The result pane went in D49. Conversations from before then still call this.
+            echo "The app no longer shows results. End your reply with the file's full path in backticks: the user can open it from there." ;;
           hook)
             post "$2" ;;
           codex-notify)

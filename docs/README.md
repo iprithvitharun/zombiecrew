@@ -36,10 +36,9 @@ All of them are built around code.
 | **Quick session** | A session with no project. The agent runs in its own empty folder (D26). |
 | **New session** | + or ⌘T: a prompt line in the grid. Its project is guessed from what you type, else the one in view (D28). Return on an empty line just opens the agent. |
 | **Pinned** | A board of the sessions you pinned, from any project, side by side (D26). |
-| **Result** | The main view of an idea: whatever it made, such as its local web page, the rendered video, an image, a PDF or a 3D model. |
-| **Agent** | The agent's own CLI (Claude Code, Codex, DeepSeek) running in a terminal. The main view is a grid of every idea's terminal; one idea can be focused with its result beside it (D24). |
-| **Status** | One plain line per idea, such as "Working", "Needs you", "Done · not on GitHub yet" or "Saved 2 min ago". A ring on the idea tab when its agent needs you. |
-| **Compare** | Two or three ideas' results side by side, with "Keep this one" on each. |
+| **Agent** | The agent's own CLI (Claude Code, Codex, DeepSeek) running in a terminal. The main view is a grid of every idea's terminal; one can fill the window (D24, D49). ⌘-click a file it made to open it. |
+| **Status** | One plain line per idea, such as "Working", "Needs you", "Done · not on GitHub yet" or "Saved 2 min ago". Orange only when its agent asks you something (D48). |
+| **Search** | A field in the toolbar (⌘K) for every session, open or closed, project and folder (D49). |
 | **Onboarding** | Find installed agents, install and sign in to any that are missing, then open a folder. This is the one part carried over from today's Harmonic. |
 
 **Not in the app:**
@@ -75,6 +74,7 @@ These were argued both ways on 8–9 Dec. Each one keeps only what survived.
 - The app knows one thing about every project: what it produced.
 
 **6. The result pane, not browser tabs.**
+- Removed on 24 Dec 2026 (D49). Kept here for the reasoning.
 - A built-in browser is a worse Chrome, so it isn't a goal.
 - The result pane shows web pages only because some ideas produce them.
 - It earns its place once the agent can see it too (task 6).
@@ -162,6 +162,8 @@ These were checked against this Mac on 9 Dec 2026: macOS 27.2.1, Xcode 27.2, Swi
 They check fixed install paths (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.npm-global/bin`), then the version and sign-in state.
 
 ### What the result pane shows
+
+> Removed on 24 Dec 2026 (D49). Kept here for the reasoning.
 
 1. **A local web address** the idea's terminal printed (`http://localhost:<port>` or `127.0.0.1`) opens as a web page. This is the only place we read terminal output.
 2. **Files:** the app watches the idea's folder with FSEvents and shows the newest output of a known type: `.mp4`/`.mov`, images, `.pdf`, `.usdz`/`.obj`/`.stl`, `.html`.

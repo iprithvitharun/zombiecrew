@@ -2,61 +2,77 @@ import HarmonicCore
 import HarmonicDesign
 import SwiftUI
 
-/// Projects live here, not in tabs: they're long-lived, and tabs inside tabs confuse people.
+/// Every project, and every session in it by name (D49). Pick a project and its sessions fill the
+/// window as tiles; pick a session and it's there on its own.
 struct Sidebar: View {
     @Environment(Library.self) private var library
 
+    /// A place to go: a set of sessions, or one.
+    private enum Row: Hashable {
+        case scope(Scope)
+        case session(UUID)
+    }
+
     var body: some View {
-        @Bindable var library = library
-        List(selection: $library.scope) {
-            ScopeRow("Pinned", symbol: "pin", count: library.pinnedIdeas.count)
-                .tag(Scope.pinned)
+        List(selection: selection) {
             ScopeRow(
                 "All Sessions", symbol: "square.grid.2x2", count: library.projects.reduce(0) { $0 + $1.ideas.count }
             )
-            .tag(Scope.all)
-            if let quick = library.quickProject {
-                ProjectRow(project: quick)
-                    .tag(Scope.project(quick.id))
+            .tag(Row.scope(.all))
+            if !library.pinnedIdeas.isEmpty || library.scope == .pinned {
+                ScopeRow("Pinned", symbol: "pin", count: library.pinnedIdeas.count)
+                    .tag(Row.scope(.pinned))
             }
             Section("Projects") {
-                ForEach(library.openProjects) { project in
-                    ProjectRow(project: project)
-                        .tag(Scope.project(project.id))
-                        .contextMenu {
-                            Button("Show in Finder") {
-                                NSWorkspace.shared.selectFile(project.path, inFileViewerRootedAtPath: "")
-                            }
-                            Divider()
-                            Button("Remove from \(AppInfo.name)") { library.remove(project) }
-                        }
-                }
+                ForEach(library.openProjects) { rows(for: $0) }
+                if let quick = library.quickProject { rows(for: quick) }
             }
         }
-        .safeAreaInset(edge: .bottom, alignment: .leading) {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                if let opener = library.folderOpener {
-                    FolderOpenerCard(opener: opener)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                HStack(spacing: Spacing.s) {
-                    Button("Open a folder…", systemImage: "folder.badge.plus") { library.showOpenPanel() }
-                    Spacer(minLength: Spacing.s)
-                    // Say a folder and it opens (D37).
-                    Button("Open by Voice", systemImage: "mic") { library.openByVoice() }
-                        .labelStyle(.iconOnly)
-                        .help("Say a folder's name to open it (⌥⌘O)")
-                }
-                .buttonStyle(.borderless)
+        .safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                NoticeCard()
+                NeedsYouList()
+                Button("Open a folder…", systemImage: "folder.badge.plus") { library.showOpenPanel() }
+                    .buttonStyle(.borderless)
+                    .padding(.horizontal, Spacing.s)
             }
-            .padding(Spacing.l)
-            .animation(Motion.layout, value: library.folderOpener == nil)
+            .padding(Spacing.s)
+            .padding(.bottom, Spacing.xs)
+            .animation(Motion.layout, value: library.notice?.id)
+            .animation(Motion.layout, value: library.waitingIdeas.map(\.id))
         }
         .dropDestination(for: URL.self) { urls, _ in
             let folders = urls.filter(\.hasDirectoryPath)
             Task { for folder in folders { await library.open(folder) } }
             return !folders.isEmpty
         }
+    }
+
+    /// A project, then its sessions.
+    @ViewBuilder private func rows(for project: Project) -> some View {
+        ProjectRow(project: project)
+            .tag(Row.scope(.project(project.id)))
+        ForEach(project.ideas) { idea in
+            SessionRow(idea: idea)
+                .tag(Row.session(idea.id))
+        }
+    }
+
+    /// The row for what's on screen: the session when it's on its own, else the set in view.
+    private var selection: Binding<Row?> {
+        Binding(
+            get: {
+                if library.layout == .focus, let idea = library.selectedIdea { return .session(idea.id) }
+                return library.scope.map(Row.scope)
+            },
+            set: { row in
+                switch row {
+                case .scope(let scope): library.showAll(in: scope)
+                case .session(let id):
+                    if let idea = library.idea(id) { library.open(idea) }
+                case nil: break
+                }
+            })
     }
 }
 
@@ -87,102 +103,104 @@ private struct ScopeRow: View {
     }
 }
 
-/// A project's glyph and name, and one small dot per idea, so the sidebar answers "what needs me?".
+/// A project's glyph and name. Hover to start a session in it.
 private struct ProjectRow: View {
     @Environment(Library.self) private var library
+    @State private var isHovering = false
     let project: Project
 
     var body: some View {
         HStack(spacing: Spacing.s) {
             ProjectGlyph(project.glyph, hue: project.tint)
-            Text(project.name).lineLimit(1)
+            Text(project.name).textStyle(.bodyStrong).lineLimit(1)
             Spacer(minLength: Spacing.s)
-            HStack(spacing: 3) {
-                ForEach(project.ideas) { idea in
-                    StatusDot(library.sessions[idea.id]?.status.display ?? .idle, size: 6)
-                }
+            if isHovering {
+                Button("New Session in \(project.name)", systemImage: "plus") { startSession() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("New session in \(project.name)")
             }
         }
+        .contentShape(.rect)
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("New Session") { startSession() }
+            if project.kind != .quick {
+                Button("Show in Finder") {
+                    NSWorkspace.shared.selectFile(project.path, inFileViewerRootedAtPath: "")
+                }
+                Divider()
+                Button("Remove from \(AppInfo.name)") { library.remove(project) }
+            }
+        }
+    }
+
+    private func startSession() {
+        library.scope = .project(project.id)
+        library.newSession(withoutProject: project.kind == .quick)
     }
 }
 
-/// The voice line: what you said, which you can correct, and what's happening with it (D37).
-private struct FolderOpenerCard: View {
-    @Bindable var opener: FolderOpener
-    @FocusState private var isFocused: Bool
+/// A session under its project: what it's doing, and its name.
+private struct SessionRow: View {
+    @Environment(Library.self) private var library
+    let idea: Idea
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            HStack(spacing: Spacing.s) {
-                Button {
-                    if opener.phase == .listening {
-                        opener.stopListening()
-                    } else {
-                        Task { await opener.listen() }
-                    }
-                } label: {
-                    Label(
-                        opener.phase == .listening ? "Stop Listening" : "Listen",
-                        systemImage: opener.phase == .listening ? "mic.fill" : "mic"
-                    )
-                    .pulse(opener.phase == .listening)
+        let session = library.sessions[idea.id]
+        HStack(spacing: Spacing.s) {
+            StatusDot(session?.status.display ?? .idle).frame(width: 16)
+            Text(idea.title).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, Spacing.l)
+        .help([idea.title, session?.note].compactMap(\.self).joined(separator: ": "))
+        .contextMenu { SessionActions(idea: idea) }
+    }
+}
+
+/// The sessions waiting for you, from every project, the longest wait first. It keeps to the bottom of
+/// the sidebar: coming and going at the top, it would move every row under the pointer.
+private struct NeedsYouList: View {
+    @Environment(Library.self) private var library
+    private static let limit = 4
+
+    var body: some View {
+        let waiting = library.waitingIdeas
+        if !waiting.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                HStack {
+                    Text("Needs you").font(TextStyle.label.font).foregroundStyle(Status.needsYou.color)
+                    Spacer()
+                    KeyCap("⌘J")
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(opener.phase == .listening ? Color.accentColor : Color.secondary)
-                .help(opener.phase == .listening ? "Stop listening" : "Listen again")
-                TextField("Say or type a folder", text: typed)
-                    .textFieldStyle(.plain)
-                    .focused($isFocused)
-                    .onSubmit { opener.submit() }
-                    .disabled(isAsking)
-            }
-            status.textStyle(.detail).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Spacing.m)
-        .glassEffect(.regular, in: .rect(cornerRadius: Radius.card))
-        .onExitCommand { opener.cancel() }
-        // After a turn, so it wins over a new-session line that took the keyboard as it appeared.
-        .task {
-            await Task.yield()
-            isFocused = true
-        }
-    }
-
-    private var isAsking: Bool {
-        if case .asking = opener.phase { true } else { false }
-    }
-
-    /// Typing takes over from listening; words heard after that don't overwrite yours.
-    private var typed: Binding<String> {
-        Binding(
-            get: { opener.text },
-            set: {
-                opener.stopListening()
-                opener.text = $0
-            })
-    }
-
-    @ViewBuilder private var status: some View {
-        switch opener.phase {
-        case .listening:
-            Text("Listening. Pause when you're done.")
-        case .asking(let agent):
-            HStack(spacing: Spacing.s) {
-                ProgressView().controlSize(.small)
-                Text("Asking \(agent) which folder…")
-            }
-        case .typing:
-            if let problem = opener.problem {
-                Text(problem)
-            } else {
-                HStack(spacing: Spacing.xs) {
-                    KeyCap("↩")
-                    Text("opens it")
-                    KeyCap("esc").padding(.leading, Spacing.s)
-                    Text("cancels")
+                .padding(.horizontal, Spacing.s)
+                .padding(.bottom, Spacing.xxs)
+                ForEach(waiting.prefix(Self.limit)) { idea in
+                    Button { library.open(idea) } label: { row(idea) }
+                        .buttonStyle(.plain)
+                }
+                if waiting.count > Self.limit {
+                    Button("\(waiting.count - Self.limit) more") { library.search.open(.open) }
+                        .buttonStyle(.link)
+                        .textStyle(.detail)
+                        .padding(.horizontal, Spacing.s)
                 }
             }
+            .padding(.vertical, Spacing.s)
+            .background(Status.needsYou.color.opacity(0.1), in: Shapes.card)
+            .transition(.opacity)
         }
+    }
+
+    private func row(_ idea: Idea) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(idea.title).textStyle(.body).lineLimit(1)
+            Text(library.sessions[idea.id]?.note ?? "").textStyle(.detail).lineLimit(2)
+        }
+        .padding(.horizontal, Spacing.s)
+        .padding(.vertical, Spacing.xxs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
     }
 }

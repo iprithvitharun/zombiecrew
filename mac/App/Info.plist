@@ -40,9 +40,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ZombieCrew listens when you click the microphone, so you can say which folder to open.</string>
+	<string>ZombieCrew listens while you hold Space to talk to Claude, or after you click the microphone in search.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>ZombieCrew turns what you say into text on this Mac to find the folder you name.</string>
+	<string>ZombieCrew turns what you say into text on this Mac when you click the microphone in search.</string>
 	<key>SigningTeam</key>
 	<string>$(SIGNING_TEAM)</string>
 	<key>UpdatesHost</key>

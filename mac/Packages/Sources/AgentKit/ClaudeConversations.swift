@@ -77,6 +77,13 @@ public actor ClaudeConversationIndex {
         return found
     }
 
+    /// The last thing you asked in each conversation, by its ID, so a list can say what each one was.
+    public func lastPrompts() -> [String: String] {
+        history().reduce(into: [:]) { prompts, entry in
+            if !entry.lastPrompt.isEmpty { prompts[entry.id] = Self.oneLine(entry.lastPrompt) }
+        }
+    }
+
     /// Whether a Claude process has the conversation open right now. Asked again just before bringing
     /// one in, since it may have been resumed in a terminal after the list was made.
     public func isOpenElsewhere(_ id: String) -> Bool {
@@ -89,6 +96,8 @@ public actor ClaudeConversationIndex {
         let id: String
         var folder: String
         var firstPrompt: String
+        /// Like `firstPrompt`, not a slash command.
+        var lastPrompt = ""
         var lastUsed: Date
     }
 
@@ -111,9 +120,12 @@ public actor ClaudeConversationIndex {
                 if entry.firstPrompt.isEmpty || entry.firstPrompt.hasPrefix("/"), !prompt.isEmpty, !prompt.hasPrefix("/") {
                     entry.firstPrompt = prompt
                 }
+                if !prompt.isEmpty, !prompt.hasPrefix("/") { entry.lastPrompt = prompt }
                 entries[id] = entry
             } else {
-                entries[id] = HistoryEntry(id: id, folder: folder, firstPrompt: prompt, lastUsed: used)
+                entries[id] = HistoryEntry(
+                    id: id, folder: folder, firstPrompt: prompt, lastPrompt: prompt.hasPrefix("/") ? "" : prompt,
+                    lastUsed: used)
             }
         }
         return Array(entries.values)

@@ -16,7 +16,6 @@ enum Analytics {
         case active(agents: [AgentKind])
         case sessionStarted(agent: AgentKind, inProject: Bool, withTask: Bool)
         case sessionKept(repo: Bool)
-        case compareOpened(sessions: Int)
         case updateFailed(reason: String)
 
         var name: String {
@@ -26,7 +25,6 @@ enum Analytics {
             case .active: "app_active"
             case .sessionStarted: "session_started"
             case .sessionKept: "session_kept"
-            case .compareOpened: "compare_opened"
             case .updateFailed: "update_failed"
             }
         }
@@ -40,7 +38,6 @@ enum Analytics {
             case .sessionStarted(let agent, let inProject, let withTask):
                 ["agent": agent.rawValue, "in_project": inProject, "with_task": withTask]
             case .sessionKept(let repo): ["kind": repo ? "repo" : "folder"]
-            case .compareOpened(let sessions): ["sessions": sessions]
             case .updateFailed(let reason): ["error": reason]
             }
         }

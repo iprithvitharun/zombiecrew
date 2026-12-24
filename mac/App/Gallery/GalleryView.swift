@@ -126,16 +126,6 @@ private struct MaterialSamples: View {
                 TokenCaption(name: "chrome", value: "Glass.regular")
             }
             VStack(alignment: .leading, spacing: Spacing.s) {
-                ZStack {
-                    LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom)
-                    Text("media").textStyle(.bodyStrong).foregroundStyle(.white)
-                        .padding(.horizontal, Spacing.l).padding(.vertical, Spacing.s)
-                        .glassEffect(.clear, in: Capsule())
-                }
-                .frame(height: 120).clipShape(Shapes.card)
-                TokenCaption(name: "media", value: "Glass.clear")
-            }
-            VStack(alignment: .leading, spacing: Spacing.s) {
                 Shapes.card.fill(Color(nsColor: .textBackgroundColor))
                     .overlay { Text("content").textStyle(.bodyStrong) }
                     .overlay { Shapes.card.strokeBorder(Color(nsColor: .separatorColor)) }

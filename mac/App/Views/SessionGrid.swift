@@ -1,7 +1,6 @@
 import AppKit
 import HarmonicCore
 import HarmonicDesign
-import ResultKit
 import SwiftUI
 
 /// Every session in scope at once, each with its live terminal (D24). Tiles fill the window by
@@ -78,8 +77,9 @@ struct SessionGrid: View {
     }
 }
 
-/// One session: who's working on what and what it has made so far, over the live terminal.
-private struct SessionTile: View {
+/// One session: what it's called and what it's doing, over its live terminal. In the grid it's one of
+/// many; expanded, it's the same tile filling the window.
+struct SessionTile: View {
     @Environment(Library.self) private var library
     let idea: Idea
     let session: IdeaSession
@@ -89,12 +89,14 @@ private struct SessionTile: View {
 
     var body: some View {
         // While a new session is being typed, it's the one with the accent border.
-        let isSelected = library.selectedIdea?.id == idea.id && library.draft == nil
+        let isSelected = library.selectedIdea?.id == idea.id && !library.isDrafting
+        let isExpanded = library.layout == .focus
         let background = session.terminal.backgroundColor
         // One surface (D36): the header sits on the terminal's own colour, in its light or dark.
         VStack(spacing: 0) {
             TileHeader(
-                idea: idea, session: session, showsProject: showsProject, showsActions: isHovering || isSelected
+                idea: idea, session: session, showsProject: showsProject, isExpanded: isExpanded,
+                showsActions: isHovering || isSelected
             )
             .environment(\.colorScheme, background.isDark ? .dark : .light)
             SessionTerminal(idea: idea, session: session, takesFocus: isSelected)
@@ -102,55 +104,65 @@ private struct SessionTile: View {
         .background(Color(nsColor: background))
         .clipShape(Shapes.card)
         .onHover { isHovering = $0 }
-        // The edge says what the session is doing (D35). Each tile's light starts somewhere else on its lap.
-        .overlay { TileEdge(session.status.display, isSelected: isSelected, seed: Double(idea.id.uuid.0) / 256) }
+        // The edge says what the session is doing (D35). Each tile's light starts somewhere else on its
+        // lap. On its own there's nothing to tell it apart from, so it isn't marked as selected.
+        .overlay {
+            TileEdge(
+                session.status.display, isSelected: isSelected && !isExpanded, seed: Double(idea.id.uuid.0) / 256)
+        }
     }
 }
 
-/// Status, title and agent, then the result once there is one, with Pin, Focus and the idea's actions
-/// at the end. The actions show on hover and on the selected tile; Remote Control that's on and a pin
-/// always show, since they say something about the session (D36). Right-click has the same actions
-/// whenever they're hidden. Double-click to focus.
+/// The session's name and what it's doing in words, then what you can do. Expand turns into collapse in
+/// the same spot, so the way back is where you came from. A pin and Remote Control show while they're on;
+/// everything else is in the menu. Double-click to expand or collapse.
 private struct TileHeader: View {
     @Environment(Library.self) private var library
     let idea: Idea
     let session: IdeaSession
     let showsProject: Bool
+    let isExpanded: Bool
     let showsActions: Bool
 
     var body: some View {
         HStack(spacing: Spacing.s) {
             StatusDot(session.status.display, pulses: false)
-            // The title keeps its room first; the result chip shrinks to its icon before the title truncates.
+            // The name keeps its room first.
             Text(idea.title).textStyle(.bodyStrong).lineLimit(1).layoutPriority(1)
-            Text(subtitle).textStyle(.detail).lineLimit(1).layoutPriority(-1)
-            Spacer(minLength: Spacing.s)
-            if let result = session.result { ResultLink(idea: idea, result: result) }
-            if idea.agent == .claude, showsActions || remoteControlIsOn {
-                RemoteControlButton(idea: idea, session: session).transition(.opacity)
-            }
-            if showsActions || idea.pinnedAt != nil {
-                Button(
-                    idea.pinnedAt == nil ? "Pin" : "Unpin", systemImage: idea.pinnedAt == nil ? "pin" : "pin.fill"
-                ) {
-                    library.togglePin(idea)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s) {
+                    SessionNote(session: session)
+                    if let context { Text(context).textStyle(.detail).lineLimit(1).opacity(0.7) }
                 }
-                .foregroundStyle(idea.pinnedAt == nil ? Color.secondary : Color.accentColor)
-                .help(idea.pinnedAt == nil ? "Pin to watch it with your other pinned sessions" : "Unpin")
-                .transition(.opacity)
+                SessionNote(session: session)
+            }
+            Spacer(minLength: Spacing.s)
+            if idea.agent == .claude, library.usesRemoteControl(idea) || session.runningRemoteControl == true {
+                RemoteControlButton(idea: idea, session: session)
+            }
+            if idea.pinnedAt != nil {
+                Button("Unpin", systemImage: "pin.fill") { library.togglePin(idea) }
+                    .foregroundStyle(Color.accentColor)
+                    .help("Unpin")
             }
             if showsActions {
-                Button("Focus", systemImage: "arrow.up.left.and.arrow.down.right") { library.focus(idea) }
-                    .help("Focus on this idea (⌘↩)")
-                    .transition(.opacity)
                 Menu {
-                    IdeaActions(idea: idea)
+                    SessionActions(idea: idea)
                 } label: {
                     Label("More", systemImage: "ellipsis")
                 }
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Pin, keep, show in Finder, or close")
+                .help("Pin, Remote Control, show in Finder, or close")
+                .transition(.opacity)
+                Button(
+                    isExpanded ? "Collapse" : "Expand",
+                    systemImage: isExpanded
+                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                ) {
+                    toggleExpanded()
+                }
+                .help(isExpanded ? "Back to every session (⌘↩)" : "Fill the window with this session (⌘↩)")
                 .transition(.opacity)
             }
         }
@@ -159,108 +171,73 @@ private struct TileHeader: View {
         .buttonStyle(.borderless)
         .menuStyle(.button)
         .padding(.leading, Spacing.m)
-        .padding(.trailing, Spacing.s)
+        .padding(.trailing, Spacing.m)
         .frame(height: Metrics.tileHeaderHeight)
         .contentShape(.rect)
-        .onTapGesture(count: 2) { library.focus(idea) }
-        .contextMenu { IdeaActions(idea: idea) }
-        .help(idea.task)
+        .onTapGesture(count: 2) { toggleExpanded() }
+        .contextMenu { SessionActions(idea: idea) }
     }
 
-    /// On, or on its way on: worth seeing without hovering.
-    private var remoteControlIsOn: Bool {
-        library.usesRemoteControl(idea) || session.runningRemoteControl == true
+    private func toggleExpanded() {
+        if isExpanded { library.layout = .grid } else { library.focus(idea) }
     }
 
-    private var subtitle: String {
-        // "Making a copy…" only when it is: a session in place, or one waiting on Claude's trust question, says "Starting…".
-        if session.isPreparing { return session.detail ?? String(localized: "Starting…") }
-        guard showsProject, let project = library.project(containing: idea.id), project.kind != .quick else {
-            return idea.agent.displayName
+    /// What you couldn't tell otherwise: the project when several are in view, and any agent but Claude.
+    /// It gives way first when the tile is narrow: the sidebar says it too.
+    private var context: String? {
+        var parts: [String] = []
+        if showsProject, let project = library.project(containing: idea.id), project.kind != .quick {
+            parts.append(project.name)
         }
-        return "\(project.name) · \(idea.agent.displayName)"
+        if idea.agent != .claude { parts.append(idea.agent.displayName) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
-/// The tile's result as a chip in its header (D36): what it is and its name, or only what it is when
-/// the tile is narrow, so the title keeps its room. Clicking it opens the result beside the terminal.
-private struct ResultLink: View {
-    @Environment(Library.self) private var library
-    let idea: Idea
-    let result: ResultTarget
+/// What a session is doing, in words, beside its name: orange when it needs you, red when it failed.
+private struct SessionNote: View {
+    let session: IdeaSession
 
     var body: some View {
-        Button {
-            library.openResult(of: idea)
-        } label: {
-            ViewThatFits(in: .horizontal) {
-                chip(showsLabel: true)
-                chip(showsLabel: false)
-            }
+        if let words = session.note {
+            Text(words)
+                .font(TextStyle.detail.font)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .help(words)
         }
-        .buttonStyle(.plain)
-        .help("\(result.openVerb) \(result.label) beside the terminal")
-        .accessibilityLabel(Text("\(result.openVerb) \(result.label)"))
     }
 
-    private func chip(showsLabel: Bool) -> some View {
-        ResultLabel(result: result, showsName: showsLabel)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, Spacing.s)
-        .frame(height: Metrics.resultChipHeight)
-        .background(Capsule().fill(.primary.opacity(0.06)))
-        .contentShape(Capsule())
-    }
-}
-
-/// What a result is and its name: ▶ and the name for a video, which plays when you open it.
-struct ResultLabel: View {
-    let result: ResultTarget
-    var showsName = true
-
-    var body: some View {
-        HStack(spacing: Spacing.xs) {
-            Image(systemName: result.kind.symbol)
-            if showsName {
-                Text(result.label).textStyle(.mono).lineLimit(1).truncationMode(.middle)
-                    // Its own width up to the cap, not the cap itself.
-                    .frame(maxWidth: Metrics.resultChipLabelMaxWidth, alignment: .leading)
-                    .fixedSize()
-            }
+    private var color: Color {
+        switch session.status {
+        case .needsYou, .failed: session.status.display.color
+        case .working, .done, .idle: .secondary
         }
     }
 }
 
-extension ResultTarget {
-    var openVerb: String { kind == .video ? String(localized: "Play") : String(localized: "Open") }
-}
-
-/// What you can do with an idea, wherever it's shown: tile menu, tab and tile right-click.
-struct IdeaActions: View {
+/// What you can do with a session, wherever it's shown: a tile's menu, and a right-click on it or its row.
+struct SessionActions: View {
     @Environment(Library.self) private var library
     let idea: Idea
 
     var body: some View {
         Button(idea.pinnedAt == nil ? "Pin" : "Unpin") { library.togglePin(idea) }
+        if idea.agent == .claude {
+            Button(library.usesRemoteControl(idea) ? "Turn Off Remote Control" : "Turn On Remote Control") {
+                library.toggleRemoteControl(idea)
+            }
+        }
         // Only a copy has an original to keep it over (D42).
         if library.project(containing: idea.id)?.kind != .quick, !idea.isInPlace {
             Button("Keep This One") { library.keep(idea) }
         }
+        if let session = library.sessions[idea.id], session.turn.question != nil {
+            Button("No Answer Needed") { session.dismissQuestion() }
+        }
         Button("Show in Finder") { NSWorkspace.shared.selectFile(idea.copyPath, inFileViewerRootedAtPath: "") }
         Divider()
-        Button("Close Idea") { library.close(idea) }
-    }
-}
-
-extension ResultKind {
-    /// The SF Symbol for each kind of result, in tiles and lists.
-    var symbol: String {
-        switch self {
-        case .web: "globe"
-        case .video: "play.fill"
-        case .model: "cube"
-        case .preview: "doc.richtext"
-        }
+        Button("Close Session") { library.close(idea) }
     }
 }
 

@@ -116,13 +116,29 @@ final class SurfaceView: AppTerminalView {
         guard window != nil, newSize.width > 0, newSize.height > 0 else { return }
         onResize?()
     }
+
+    /// ⌘ with a number picks a session, from the menu. With no session at that number it came here, was
+    /// typed as the number alone, and could answer a permission prompt ("2. Yes, and don't ask again").
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+            event.charactersIgnoringModifiers?.first?.isNumber == true
+        {
+            NSSound.beep()
+            return
+        }
+        super.keyDown(with: event)
+    }
 }
 
-/// Cmd-clicked links: the app's handler first (local pages and files open beside the terminal), then the browser
+/// Cmd-clicked links: the app's handler first, for files, then the browser
 /// for web links. Ghostty's own opener refuses links found in the terminal.
 @MainActor
-private final class LinkHandler: TerminalSurfaceOpenURLHandlingDelegate {
+private final class LinkHandler: TerminalSurfaceOpenURLHandlingDelegate, TerminalSurfaceDesktopNotificationDelegate {
     weak var owner: AgentTerminal?
+
+    func terminalDidRequestDesktopNotification(title: String, body: String) {
+        owner?.notified(body.isEmpty ? title : body)
+    }
 
     func terminalShouldHandleOpenURL(_ link: String, kind: TerminalOpenURLKind) -> Bool {
         if owner?.openLink(link) == true { return true }

@@ -90,6 +90,14 @@ public enum AgentLauncher {
             }
         case .codex:
             parts = ["codex", "-c", codexNotify(paths: paths).shellQuoted]
+            // Its hooks need the user's approval, but its notifications don't, and `notify` leaves out the
+            // ones where it's stuck (D51).
+            for setting in [
+                #"tui.notifications=["approval-requested","plan-mode-prompt","async-question"]"#,
+                #"tui.notification_method="osc9""#, #"tui.notification_condition="always""#,
+            ] {
+                parts += ["-c", setting.shellQuoted]
+            }
             if options.skipPermissions { parts.append("--dangerously-bypass-approvals-and-sandbox") }
             parts += codexResume(idea, resume: resume) ?? (startsTask(idea, resume: resume) ? [idea.task.shellQuoted] : [])
         case .deepseek:
@@ -119,8 +127,7 @@ public enum AgentLauncher {
         `crew help` for details. It can't close sessions or type into them: the user does that in \
         the app. Don't use it unless the user asks for something it does. \
         When you finish a video, image, PDF, 3D model or page for the user to look at, end your reply with \
-        its full path in backticks: \(appName) then shows a button that opens it beside this terminal, \
-        wherever it's saved. So never say you can't show or play a file.
+        its full path in backticks: they open it by Command-clicking the path in this terminal.
         """
     }
 

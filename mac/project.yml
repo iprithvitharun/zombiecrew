@@ -47,9 +47,9 @@ targets:
         AnalyticsHost: $(ANALYTICS_HOST)
         UpdatesHost: $(UPDATES_HOST)
         SigningTeam: $(SIGNING_TEAM)
-        # Opening a folder by voice (D37). Recognition runs on the Mac.
-        NSMicrophoneUsageDescription: ZombieCrew listens when you click the microphone, so you can say which folder to open.
-        NSSpeechRecognitionUsageDescription: ZombieCrew turns what you say into text on this Mac to find the folder you name.
+        # Talking to Claude in its own prompt, and the microphone in search (D50).
+        NSMicrophoneUsageDescription: ZombieCrew listens while you hold Space to talk to Claude, or after you click the microphone in search.
+        NSSpeechRecognitionUsageDescription: ZombieCrew turns what you say into text on this Mac when you click the microphone in search.
     settings:
       base:
         PRODUCT_NAME: $(APP_NAME)
@@ -85,6 +85,4 @@ targets:
         product: AgentKit
       - package: HarmonicPackages
         product: Workspace
-      - package: HarmonicPackages
-        product: ResultKit
     scheme: {}

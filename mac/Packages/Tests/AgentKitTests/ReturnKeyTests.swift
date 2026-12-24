@@ -18,6 +18,8 @@ import Testing
         #expect(Array("fix it\r".utf8).promptEdit == .submit)
         #expect(Array("f".utf8).promptEdit == .type)
         #expect(Array("\u{1B}[200~pasted\u{1B}[201~".utf8).promptEdit == .type)
+        #expect(Array("2".utf8).promptEdit == .choose, "picks from a list")
+        #expect(Array("25".utf8).promptEdit == .type)
         #expect([0x03].promptEdit == .clear)
         #expect([0x15].promptEdit == .clear)
         #expect(Array("\u{1B}[A".utf8).promptEdit == nil, "arrows don't type")

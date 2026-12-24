@@ -130,7 +130,6 @@ public enum ControlCommand: Equatable, Sendable {
           crew unpin SESSION                  take it off the Pinned board
           crew remote-control SESSION on|off  open a Claude session from the phone, or stop
           crew add-project FOLDER             add a folder as a project
-          crew show FILE|URL                  show something in this session's result pane
         SESSION is an ID from `crew sessions`, or `this` for this session.
         Sessions can't be closed from here: close them in the app.
         """

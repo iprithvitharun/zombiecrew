@@ -21,7 +21,6 @@ mac/
       HarmonicCore/        Domain models and persistence. No UI.
       AgentKit/            Find agents, launch them, receive hook events, report status
       Workspace/           Make copies for ideas (worktree or APFS clone), keep one, watch files
-      ResultKit/           Decide what an idea produced and show it
     Tests/                 Swift Testing suites, one per module
 ```
 
@@ -31,11 +30,10 @@ Arrows point down only. Nothing imports upward or sideways.
 
 ```
                  App (Harmonic Next)
-        ┌──────────┬──────────┬──────────┐
-     ResultKit   AgentKit   Workspace   HarmonicDesign
-        │  └───────┴──────────┴──┐
-        │                   HarmonicCore
-        └──→ HarmonicDesign
+        ┌──────────┬──────────┐
+     AgentKit   Workspace   HarmonicDesign
+        └──────────┴──┐
+                 HarmonicCore
 ```
 
 - `HarmonicDesign` imports nothing of ours, so the Gallery and previews render with no app logic.
@@ -48,24 +46,24 @@ Arrows point down only. Nothing imports upward or sideways.
 
 **`Library`** (`@MainActor @Observable`):
 - holds projects and ideas;
-- holds what's on screen: `scope` (Pinned, All Sessions or one project), `layout` (grid, focus or compare, D24), and the selected idea per scope;
+- holds what's on screen: `scope` (Pinned, All Sessions or one project), `layout` (the grid, or one session on its own, D49), and the selected idea per scope;
 - keeps sessions with no project in a project of kind `quick`, made the first time one starts; each of its ideas gets an empty folder in `Quick Sessions/` (D26);
 - loaded from and saved to disk;
 - one per app, passed down with `.environment(library)`.
 
 **`IdeaSession`** (`@MainActor @Observable`), one per open idea, holds the runtime state:
 - status, and how long it's been in it;
-- current result, and whether it's pinned;
+- what it's waiting for, or why it stopped, in a few words;
 - the terminal process;
 - the Claude session id.
 
-**Terminals:** one SwiftTerm view per idea, owned by its session. Views host it with `TerminalHost`; the host that came on screen last takes it, so the agent keeps running and keeps its scrollback across grid, Focus and tabs. Clicking into a terminal selects its idea (the host watches the window's first responder).
+**Terminals:** one SwiftTerm view per idea, owned by its session. Views host it with `TerminalHost`; the host that came on screen last takes it, so the agent keeps running and keeps its scrollback between the grid and the whole window. Clicking into a terminal selects its idea (the host watches the window's first responder).
 
 **Services** live in the packages as small value types and enums:
 - `Agents` finds installed agents and whether they're signed in.
 - `Launch` builds each agent's command; `Hooks` installs the helper script and reads the inbox.
 - `Copies` makes, discards and keeps copies.
-- `FolderWatcher` turns FSEvents into an `AsyncStream`; `ListeningPorts` finds servers an agent starts.
+- `FolderWatcher` turns FSEvents into an `AsyncStream`.
 
 Sessions consume their streams on the main actor.
 
@@ -107,13 +105,16 @@ Sessions consume their streams on the main actor.
 - Each idea's terminal gets `HARMONIC_IDEA_ID` and `HARMONIC_INBOX` in its environment, and the helper's folder on its `PATH`.
 - A hook runs `harmonic <event>`, which writes one JSON file into the inbox. `Library` watches the inbox with FSEvents, reads each file, deletes it, and hands the event to the matching `IdeaSession`.
 - No server, port or token: only the user's own processes can write there.
-- Claude gets hooks through `--settings`: `UserPromptSubmit` (working), `Stop` (done), `Notification` (needs you), `SessionStart` (session id).
-- Codex gets `-c notify=[harmonic, "codex-notify", …]`. The helper records the event, then runs the user's own notify command with the same payload.
+- Claude gets hooks through `--settings` (D48, D51): `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure` (working), `PermissionRequest` (needs you, and what for), `Stop` (done, a question, or still working while its own agents run), `StopFailure` (a limit or an error), `Interrupt` (idle), `Notification` (needs you, for a Claude without `PermissionRequest`), `SessionStart` (session id, and `/clear`).
+- `HookEvent` turns each file into one plain event. `TurnState` turns events and keys into a status; nothing else decides one. `ClosingQuestion` finds the question a message ends with.
+- Codex gets `-c notify=[harmonic, "codex-notify", …]`. The helper records the event, then runs the user's own notify command with the same payload. Its approvals come as desktop notifications (OSC 9), which Ghostty passes on. Going quiet for 3 s while working means it was stopped.
 - DeepSeek has no hooks. Its status comes from the terminal going quiet for 3 s after work starts (output volume only, never the text).
 
 **Liveness check:** if an agent that should have started work hasn't sent a hook or printed anything 8 s after launch, the idea says it needs you. The usual cause is a macOS privacy prompt or the agent's own trust question.
 
-**`harmonic show <path|url>`** is the same helper script. It writes a `show` event. No extra binary.
+**App Nap:** while a terminal runs, the app holds a `ProcessInfo` activity, or macOS slows the hidden app until every agent stalls on its output (D47).
+
+**Links:** ⌘-click in a terminal goes through `LinkedFile`, which finds the file and opens it in its own app. Anything that could run is only shown in Finder (D49).
 
 ## Copies
 
@@ -125,23 +126,9 @@ Sessions consume their streams on the main actor.
 - `clonefile(2)` from Darwin.
 - If cloning fails with `EXDEV`/`ENOTSUP` (another volume, or exFAT), stop and ask. Never copy 20 GB silently.
 
-## Results
+## Search
 
-`ResultKit` picks the newest of these:
-1. A server the agent started: a new listening port owned by the idea's process tree, polled every 2 s while it works. A localhost link the user clicks in the terminal also opens there.
-2. A file of a known type that changed in the idea's folder, found with `FolderWatcher` and settled for 800 ms. A stylesheet or script change in a plain site (an `index.html` and no `package.json`) shows that site.
-3. Whatever `harmonic show` was given.
-
-A running server stays the result while files change under it. Pinning stops it switching.
-
-**Viewers:**
-
-| Kind | Viewer |
-|---|---|
-| Web | SwiftUI `WebView` / `WebPage` |
-| Video | AppKit `AVPlayerView`, floating controls (SwiftUI `VideoPlayer` crashes on macOS 27.2) |
-| 3D (STL, OBJ, PLY, USD) | SceneKit via Model I/O: three-quarter camera, orbit, soft light. `Model3D` isn't on macOS |
-| Everything else | `QLPreviewView` |
+`Search` (in the App, D49) lists open sessions, closed ones, Claude conversations from other terminals (`ClaudeConversationIndex`), projects and folders. `SearchMatch` scores a name; `FolderMatcher` finds folders, and never looks where macOS would ask for permission. `Dictation` turns speech into its text on the Mac (D50).
 
 ## Dependencies
 
@@ -157,8 +144,8 @@ M0 to M3 have no dependencies. Every new dependency needs an entry in `decisions
 - **Packages:** `cd mac/Packages && swift build && swift test`.
 - **Format:** `xcrun swift-format format -i -r mac` with `mac/.swift-format`.
 - **Logging:** `Logger(subsystem: "build.harmonic.next", category: "<Module>")`.
-- **Signposts** (`OSSignposter`) around launch, idea creation, copy and first result, so budgets are measured in Instruments, not guessed.
-- **Tests:** Swift Testing (`import Testing`) for HarmonicCore, Workspace, AgentKit and ResultKit. UI is checked in previews and the Gallery.
+- **Signposts** (`OSSignposter`) around launch, idea creation, and copy, so budgets are measured in Instruments, not guessed.
+- **Tests:** Swift Testing (`import Testing`) for HarmonicCore, Workspace, and AgentKit. UI is checked in previews and the Gallery.
 - **Signing:**
   - Every build is signed with the Developer ID and the hardened runtime, so macOS keeps the folder access you gave it across rebuilds (D32).
   - No App Sandbox, because Harmonic launches the user's own CLIs and edits their project folders.
@@ -190,5 +177,5 @@ Each milestone ends with a devlog entry (see [devlog/](devlog/)).
 | M3 | Ideas | New idea makes a real copy (worktree or clone) and a tab |
 | M4 | Agents | Agent CLIs run in SwiftTerm, Remote Control for Claude, resume |
 | M5 | Status | Hook server, status dots, rings, notifications, Dock badge |
-| M6 | Results | Localhost, file watching, `harmonic show`, pin |
-| M7 | Compare and keep | Compare grid, keep with merge or folder swap, undo |
+| M6 | Results | Localhost, file watching, `harmonic show`, pin (removed in D49) |
+| M7 | Compare and keep | Compare grid (removed in D49), keep with merge or folder swap, undo |

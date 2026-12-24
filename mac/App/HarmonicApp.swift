@@ -87,6 +87,8 @@ private struct HarmonicCommands: Commands {
     let updater: Updater
 
     var body: some Commands {
+        // Hide Sidebar, ⌃⌘S.
+        SidebarCommands()
         CommandGroup(after: .appInfo) {
             if updater.isAvailable {
                 if case .ready(let version) = updater.state {
@@ -110,21 +112,19 @@ private struct HarmonicCommands: Commands {
                 ForEach(library.reopenable.prefix(10)) { closed in
                     Button(closed.idea.title) { library.reopen(closed) }
                 }
-                Divider()
-                Button("Search Closed Sessions…") { library.isShowingGoTo = true }
+                if !library.reopenable.isEmpty { Divider() }
+                // Lists conversations from other terminals too, so there may be some when nothing was closed.
+                Button("Search Closed Sessions…") { library.search.open(.closed) }
             }
-            .disabled(library.reopenable.isEmpty)
             Button("Open Folder…") { library.showOpenPanel() }
                 .keyboardShortcut("o")
-            Button("Open Folder by Voice…") { library.openByVoice() }
-                .keyboardShortcut("o", modifiers: [.command, .option])
         }
         CommandGroup(after: .saveItem) {
-            Button("Close Idea") { if let idea = library.selectedIdea { library.close(idea) } }
+            Button("Close Session") { if let idea = library.selectedIdea { library.close(idea) } }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
                 .disabled(library.selectedIdea == nil)
         }
-        CommandMenu("Idea") {
+        CommandMenu("Session") {
             Button(library.selectedIdea?.pinnedAt == nil ? "Pin" : "Unpin") {
                 if let idea = library.selectedIdea { library.togglePin(idea) }
             }
@@ -139,27 +139,12 @@ private struct HarmonicCommands: Commands {
             .disabled(library.selectedIdea?.agent != .claude)
             Button("Keep This One") { if let idea = library.selectedIdea { library.keep(idea) } }
                 .disabled(!canKeep)
+            Button("No Answer Needed") { selectedSession?.dismissQuestion() }
+                .disabled(selectedSession?.turn.question == nil)
             Divider()
-            Button(library.shownLayout == .focus ? "Show All in Grid" : "Focus on Idea") { library.toggleFocus() }
+            Button(library.layout == .focus ? "Show Every Session" : "Fill Window With Session") { library.toggleFocus() }
                 .keyboardShortcut(.return)
                 .disabled(library.selectedIdea == nil)
-            Button(library.shownLayout == .compare ? "Stop Comparing" : "Compare Results") {
-                library.layout = library.shownLayout == .compare ? .grid : .compare
-            }
-            .keyboardShortcut("c", modifiers: [.command, .shift])
-            .disabled(!library.canCompare)
-            Button(library.isShowingResult ? "Close Result" : "Open Result") {
-                if library.isShowingResult {
-                    library.closeResult()
-                } else if let idea = library.selectedIdea {
-                    library.openResult(of: idea)
-                }
-            }
-            .keyboardShortcut("i", modifiers: [.command, .option])
-            .disabled(library.selectedResult == nil)
-            Button("Reload Result") { selectedSession?.reload() }
-                .keyboardShortcut("r")
-                .disabled(selectedSession?.result == nil)
             Divider()
             ForEach(Array(library.ideasInScope.prefix(9).enumerated()), id: \.element.id) { index, idea in
                 Button(idea.title) { library.selectIdea(at: index) }
@@ -167,8 +152,7 @@ private struct HarmonicCommands: Commands {
             }
         }
         CommandMenu("Go") {
-            // Also brings in Claude conversations from terminals, so it works with no project yet (D42).
-            Button("Go To…") { library.isShowingGoTo.toggle() }
+            Button("Search…") { library.search.toggle() }
                 .keyboardShortcut("k")
             Button("Next Session That Needs You") { library.jumpToWaiting() }
                 .keyboardShortcut("j")
@@ -186,9 +170,9 @@ private struct HarmonicCommands: Commands {
         }
     }
 
+    /// Only a copy has an original to keep it over: not a quick session, nor one working in place (D42).
     private var selectedSession: IdeaSession? { library.selectedIdea.flatMap { library.sessions[$0.id] } }
 
-    /// Only a copy has an original to keep it over: not a quick session, nor one working in place (D42).
     private var canKeep: Bool {
         guard let idea = library.selectedIdea, let project = library.project(containing: idea.id) else { return false }
         return project.kind != .quick && !idea.isInPlace

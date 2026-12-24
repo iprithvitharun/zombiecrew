@@ -41,7 +41,7 @@ struct GridScroll: NSViewRepresentable {
                 // The page runs under the toolbar, which the insets account for.
                 content.frame.height > page.contentView.bounds.height - page.contentInsets.top
                     - page.contentInsets.bottom + 1,
-                // Something over the grid, like the Go To palette, scrolls itself.
+                // Something over the grid, like search, scrolls itself.
                 let root = window.contentView, let frame = root.superview,
                 let hit = root.hitTest(frame.convert(event.locationInWindow, from: nil)), hit.isDescendant(of: page)
             else { return false }

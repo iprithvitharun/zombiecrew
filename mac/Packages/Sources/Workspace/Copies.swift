@@ -88,6 +88,27 @@ public enum Copies {
         return parent.hasSuffix(".ideas") || parent == "Quick Sessions" || grandparent == "Worktrees"
     }
 
+    /// Puts back `inPlace` on sessions saved without it, open and closed. On 24 Dec 2026 every session
+    /// from before 19 Dec had lost it; an app from before D42 saving the library would do that, but the
+    /// cause wasn't found. A session in a real folder then passes for a copy: it can't be reopened, and
+    /// another session can start in its project's folder. Copies live only where `isDisposable` says,
+    /// so any other folder is a real one.
+    public static func restoringInPlace(_ file: LibraryFile) -> LibraryFile {
+        var file = file
+        for project in file.projects {
+            func restore(_ idea: inout Idea) {
+                if idea.inPlace == nil, !isDisposable(idea, of: project) { idea.inPlace = true }
+            }
+            if let index = file.projects.firstIndex(where: { $0.id == project.id }) {
+                for idea in file.projects[index].ideas.indices { restore(&file.projects[index].ideas[idea]) }
+            }
+            for closed in file.closed.indices where file.closed[closed].projectID == project.id {
+                restore(&file.closed[closed].idea)
+            }
+        }
+        return file
+    }
+
     /// A path with `..`, `.` and symlinks resolved, so two spellings of one folder compare equal.
     public static func canonical(_ path: String) -> String {
         URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().path

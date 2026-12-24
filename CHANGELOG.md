@@ -2,6 +2,53 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## 0.2.5 · 24 Dec 2026
+
+### Sessions don't stall any more
+
+- Sessions keep working when ZombieCrew is hidden or covered. macOS could put the app to sleep, and every agent stopped until you came back.
+
+### One click back
+
+- An expanded session has a **Grid** button at the top left, and its collapse button is right where you clicked expand. **⌘↩** and a double-click on its header work too.
+- The sidebar lists every session under its project. Click a project to see its sessions side by side, or a session to see it alone.
+- ZombieCrew opens the way you left it.
+
+### Search
+
+- Search is always at the top of the window (**⌘K**). It finds sessions by name or by what you last asked, and projects and folders too.
+- **Closed** is one list, newest first and grouped by day. Each row says which project it was in and what you last asked there.
+
+### Orange means a question
+
+- A session turns orange only when its agent can't go on without you. "Claude is waiting for your input" no longer counts, and neither does a session you cleared. It stays orange until you answer.
+- That includes a question in plain text, like "Should I ship the wide one or the compact one?". The question shows on the session. If it needs no answer, choose **No Answer Needed** from the session's menu.
+- When the work is done and the agent only offers more, like "Want me to commit it?", the session is green and shows the offer.
+- A permission says what it's for, like "Wants to run npm test". This works for Codex too.
+- What needs you is listed at the bottom of the sidebar, with what each one wants.
+- After **/clear**, a session is new again: no old name, and it doesn't start its old task when ZombieCrew reopens.
+- A usage limit says when it resets, like "5-hour limit, resets 7pm", instead of asking for you.
+
+### Talk to it
+
+- Hold **Space** in Claude's prompt to dictate, with Claude Code's own dictation. What you say goes to Anthropic, like what you type. Turn it off in Settings.
+- The microphone is now in search. It uses the Mac's newer speech recognition, in your own accent's version of the language, and knows your folders' names. It stays on your Mac.
+
+### Tidier
+
+- The result pane, Compare and the row of tabs are gone. **⌘-click** a file's path to open it in its own app.
+- Messages show in the sidebar instead of over a terminal.
+- Closing a session selects the one next to it, not the last one.
+- **View › Hide Sidebar** (**⌃⌘S**).
+- **⌘** with a number no longer types that number into an agent when there's no session at that number.
+
+### Fixed
+
+- Codex sessions no longer say they're done while Codex is still working, and reopen in the right conversation.
+- Pressing **Esc** to stop Codex no longer leaves its session "Working".
+- Older closed sessions that worked in a real folder reopen again. Some had lost their record of that, so ZombieCrew said it couldn't reopen them.
+- Reopening a closed session whose conversation is already open takes you to it.
+
 ## 0.2.4 · 22 Dec 2026
 
 - With more sessions than fit, you can scroll the page from anywhere. Scrolling moves the page unless the pointer is over the session you clicked into, which scrolls its own terminal. Hold **⌥** to scroll the page even there.

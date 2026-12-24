@@ -614,3 +614,60 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Why:** Prithvi runs 15 to 18 sessions. Terminals cover the grid and each took every scroll, so there was nowhere to scroll the page from.
 - **Rejected:** wide margins or an always-visible scrollbar, which take room from the terminals and make you aim for a strip.
 - **Known cost:** with many sessions, reading back in a terminal takes a click on it first.
+
+**D47 · macOS may not pause the app** (24 Dec 2026)
+- **Decision:** while an agent's terminal is running, the app holds a `ProcessInfo` activity (`.userInitiatedAllowingIdleSystemSleep`), so App Nap leaves it alone. The Mac itself can still sleep.
+- **Why:** on 24 Dec, sessions left overnight stood still for about two hours. When every window is hidden or covered, macOS slows the app down; on a busy Mac it stopped reading its agents' output, the pipes filled, and every agent stopped with it. Measured with the window hidden and 18 busy processes: agents stuck for 35 s of a 40 s test without the activity, never longer than 3 ms with it.
+- **Not proven:** the system log doesn't say whether App Nap was on that night. The freeze it causes was reproduced, and matches.
+
+**D48 · Orange means a question, and only that** (24 Dec 2026, changes D16)
+- **Decision:**
+  - A session needs you when its agent asks something: a permission, a choice, a question. Claude's reminder that it's idle isn't one, and neither is its other news.
+  - `/clear` makes the session new again: idle, no old task, and named by the next request unless you named it.
+  - Stopping a turn yourself is idle. A usage limit is calm text ("5-hour limit, resets 7pm"): Claude carries on by itself. An error that ends a turn is red, with the reason.
+  - When Claude stops but its own background agents are still going, the session is still working. Teammates don't count: they stay on with nothing to do.
+  - Orange stays until the question is answered, with Return or a number. Typing half a reply doesn't clear it, a second question keeps it, and neither do Claude's own agents while they work.
+  - Finished sessions stay green until you look at them.
+- **How:** `Notification` is read by its type, and the `StopFailure` and `Interrupt` hooks are added. Claude Code before 2.1.335 warns about hooks it doesn't know, so those two are written only for a version that has them.
+- **Why:** 60 seconds after any turn, and after `/clear`, Claude sends "Claude is waiting for your input". Every session ended up orange, so orange meant nothing.
+
+**D49 · Two views, one search, no result pane** (24 Dec 2026, reverses D3, D22, D38 and D45; changes D7, D24, D26, D28, D36 and D39)
+- **Decision:**
+  - There's the grid, and one session on its own. The same tile fills the window, its collapse button is where its expand button was, and a labelled Grid button sits at the left of the toolbar. ⌘↩ and a double-click on the header do both.
+  - The result pane, the result button on tiles, Compare, the layout picker and the tab strip are gone, and `ResultKit` with them. ⌘-click a file's path and it opens in its own app. Anything that could run, such as an app, a script or an Office file with macros, is only shown in Finder (`LinkedFile`). A web page does open: the browser contains it, and pages are what agents make most.
+  - The sidebar lists every session under its project. Click a project for its tiles, a session for that one alone. What needs you is listed at the bottom, where coming and going moves nothing else. Messages show there too, so they never cover a terminal.
+  - Search is a field in the toolbar, always there (⌘K). It opens on what needs you, then sessions by last use. Closed is one list by the day it happened, sessions and conversations from other terminals together. Every row says where it was and what you last asked.
+  - Closing a session selects the one that moves into its place. It used to jump to the last.
+  - Search works on the first screen too, before there's a project.
+  - The window opens as you left it.
+- **Why:** Prithvi: no one-click way back to the tiles (the toolbar folded into a » menu with 8 sessions), the pane "is not useful enough", search was "embedded", and the order of closed sessions couldn't be worked out.
+- **Rejected:**
+  - Three layouts were drawn: a rail of projects, "needs you" first, and a board by status. The rail won, with the needs-you list borrowed from the second. The board moved sessions around by itself, so you lost your place.
+  - The needs-you list at the top of the sidebar: every row under the pointer moved when it came or went.
+  - Codex's advice to cap how tall tiles get, and to drop the collapse button: a real session fills the height, and the way back belongs where you came from.
+- **Search never asks for permission.** It looks for folders as you type, so Documents, Desktop and Downloads are read only when a project already lives there. In testing, macOS's prompt took the keyboard mid-word.
+
+**D50 · Dictation: Claude's own in a session, the Mac's in search** (24 Dec 2026, reverses D37)
+- **Decision:**
+  - Claude sessions start with Claude Code's dictation on: hold Space in its prompt and talk. It can be turned off in Settings.
+  - Search has a microphone. It uses the Mac's newer recognizer in your own language and region, helped with your folders' names, and never leaves the Mac. It stops when you pause, and never opens anything by itself.
+  - The search field has the keyboard as soon as it opens, so another dictation app works there too.
+  - Opening a folder by voice is now search: say or type its name.
+- **Why:** Prithvi found the old microphone, on the older recognizer, got the words wrong. On 160 clips of Indian English, the new one got 3% of them wrong; the old one wasn't measured.
+- **What it costs:** Claude's dictation sends what you say to Anthropic, as typing does. D37 ruled that out; here it's the agent's own feature, going where the prompt goes.
+- **Rejected:** Claude's desktop dictation (it leaves terminals out, and has no API), and starting Wispr Flow through its undocumented link.
+
+**D51 · Needs you reads the question** (24 Dec 2026, extends D48, changes D16)
+- **Decision:**
+  - When an agent ends its turn with a question it needs answered, such as "Should I ship the wide one or the compact one?", the session is orange and shows the question. It stays orange through typing, looking and a relaunch, until you send a prompt, clear the session, or pick **No Answer Needed** from its menu.
+  - An offer after the work is done, such as "Want me to commit it?", is green, with the offer in the header. When it isn't clear which it is, it's a question: a false orange costs a glance, a missed question costs the night.
+  - A permission says what it's for: "Wants to run npm test", "Wants to edit Table.tsx". Each request ends by itself, so an answer to one never hides another, including those from Claude's own agents.
+  - Codex tells us when it's stuck too, by its own notifications.
+- **How:**
+  - `ClosingQuestion` reads the last lines of the final message that Claude's `Stop` hook and Codex's `notify` carry. It's rules, not a model. Code, quotes and drafts for someone else are skipped. This reads the agent's message, still never the terminal's text.
+  - `PermissionRequest` says what's wanted at once; the `Notification` came 6 seconds later and didn't. `TurnState` holds every rule about status, with no app in it, so all of it is tested.
+  - Codex gets `tui.notifications` in its launch command, and Ghostty passes them on. It writes many times a second while it works and says when a turn ends, so 3 quiet seconds mean it was stopped, or it's asking something before it starts.
+- **Why:** Prithvi asked whether "needs you" was intelligent or just said so. It followed signals only: about 1 in 4 of Claude's replies end with a question, and all of those showed as done.
+- **Tested against real endings:** the rules sorted 124 of 131 clearly labelled ones correctly, and 54 of the 56 that needed an answer. Apple's on-device model was tried first and was worse: it called 13 of 51 real questions optional, and took up to 2.3 seconds.
+- **Also fixed:** Codex names each task in a hidden turn of its own. Its end showed the session as done while Codex was still working, and saved the wrong conversation to resume.
+- **What it can't do:** DeepSeek has no signals, so its questions still look finished. The rules know English only.

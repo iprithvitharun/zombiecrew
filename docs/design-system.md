@@ -9,7 +9,7 @@ Sizes and names were checked on macOS 27.2.1 with Xcode 27.2 (9 Dec 2026).
 These are the filters for every decision.
 
 1. **Native is the brand.** If macOS has it, use it. Harmonic's identity comes from restraint, motion and detail, not custom chrome.
-2. **The result is the hero.** The window's pixels go to what the idea made. Chrome recedes.
+2. **The terminals are the hero.** The window's pixels go to the agents at work (D49). Chrome recedes.
 3. **Calm while agents work.** Nothing moves except the working dot. Attention is earned: only "Needs you" asks for it.
 4. **Plain words.** Harmonic's own UI never says commit, branch, worktree or merge. The agent's terminal says whatever it says.
 5. **Every token has a user.** No token exists without a component that uses it. If a component stops using one, delete it.
@@ -22,9 +22,9 @@ Harmonic uses SF Pro through system text styles, so sizes follow the system. It 
 |---|---|---|---|
 | `display` | `.largeTitle.weight(.semibold).width(.expanded)` | 26 semibold, SF Pro Expanded | The one headline of an empty screen ("What do you want to try?", "Harmonic"). Never in chrome (D21). |
 | `title` | `.title.bold()` | 22 bold | Sheet titles ("Welcome to Harmonic"). At most one per screen. |
-| `heading` | `.title3.weight(.semibold)` | 15 semibold | Section headings inside content ("Compare ideas") |
+| `heading` | `.title3.weight(.semibold)` | 15 semibold | Section headings inside content |
 | `body` | `.body` | 13 | Everything by default: rows, tabs, buttons, terminal header |
-| `bodyStrong` | `.body.weight(.semibold)` | 13 semibold | Selected idea tab, the status word, project name in headers |
+| `bodyStrong` | `.body.weight(.semibold)` | 13 semibold | A session's name in its header, projects in the sidebar, the chosen search filter |
 | `detail` | `.callout` + `.secondary` | 12 | Status detail, metadata, hints |
 | `label` | `.subheadline.weight(.semibold)` + `.secondary` | 11 semibold | Sidebar section labels ("Projects") |
 | `mono` | `.callout.monospaced()` | 12 | Paths and addresses in the status bar |
@@ -48,7 +48,7 @@ All colour is semantic. There are no hex values in components.
 | Status | Colour | Shape | Word |
 |---|---|---|---|
 | Working | `.secondary` | dot, pulsing | Working |
-| Needs you | `.orange` | dot, plus an orange ring on the idea tab | Needs you |
+| Needs you | `.orange` | dot, plus an orange line round the tile | Needs you |
 | Done | `.green` | dot | Done |
 | Failed | `.red` | dot | Failed |
 | Idle | `.tertiary` | hollow ring, 1.5 pt | Idle |
@@ -63,10 +63,9 @@ All colour is semantic. There are no hex values in components.
 
 | Tier | API | Where |
 |---|---|---|
-| `chrome` | `Glass.regular` (or the standard component) | Sidebar, toolbar items, idea tab strip, result status bar |
-| `media` | `Glass.clear`, with a dimming layer under any text | Controls floating over video or images |
-| `overlay` | System sheets and popovers (glass automatically) | Onboarding, Go To palette, menus |
-| `content` | Opaque, never glass | Result, terminal, compare cards, lists |
+| `chrome` | `Glass.regular` (or the standard component) | Sidebar, toolbar items |
+| `overlay` | System sheets and popovers (glass automatically) | Onboarding, menus |
+| `content` | Opaque, never glass | Terminal, lists, search results |
 
 Rules:
 - Never put glass on glass.
@@ -80,7 +79,7 @@ A 4-point grid.
 
 | Token | pt | Typical use |
 |---|---|---|
-| `xxs` | 2 | Between idea tabs inside the strip |
+| `xxs` | 2 | Rows inside the needs-you list |
 | `xs` | 4 | Icon to text in tight rows, strip inner padding |
 | `s` | 8 | Default gap, glass inset from the window edge |
 | `m` | 12 | Padding inside rows and cards |
@@ -93,18 +92,16 @@ A 4-point grid.
 | Element | Default | Min | Max |
 |---|---|---|---|
 | Sidebar | 236 | 200 | 320 |
-| Focus: terminal | 720 | 420 | none |
-| Focus: result pane | 480 | 320 | none |
-| Grid tile | fills its cell | 320 wide, 380 high (about 20 terminal lines) | none |
+| Grid tile | fills its cell | 350 wide, 380 high (about 20 terminal lines) | none |
 | Tile header | 36 high | | |
-| Result chip | 22 high; name up to 180 | | |
 | Tile edge | 1 pt hairline; 2 pt selected or needs you | | |
 | Working light | 160 pt round gradient; halo 4 pt either side at 60%, dark mode only | | |
 | Needs-you glow | 6 pt | | |
 | Window | 1280 × 800 | 960 × 600 | none |
-| Go To palette (D28) | 520 wide | | 360 high list |
+| Search field (D49) | 260 × 28 | | |
+| Search results | 540 wide; rows 44 high | | 480 high list |
 
-**Control heights:** use system control sizes. Toolbar glass controls are `.controlSize(.large)`, and the idea tab strip matches that height.
+**Control heights:** use system control sizes. Toolbar glass controls are `.controlSize(.large)`.
 
 ## Shape
 
@@ -119,14 +116,13 @@ A 4-point grid.
 | Token | Value | Used for |
 |---|---|---|
 | `select` | `.snappy(duration: 0.22)` | Selection, hover, pin |
-| `layout` | `.smooth(duration: 0.35)` | Tabs added or closed |
-| `morph` | `glassEffectID` + `layout` | Idea tabs appearing and closing |
+| `layout` | `.smooth(duration: 0.35)` | Sessions and messages coming and going |
 | `pulse` | opacity 1 → 0.35, 1.2 s ease-in-out, repeating (`.pulse()`) | The working dot, and a Remote Control switch on its way (D34). |
 | `beamSpeed` | 400 pt/s along the edge, linear, repeating, at most 60 fps | A working tile's light (D35) |
 | `beamFade` | 0.35 s ease-in-out | The light fading in and out as work starts and ends |
 | `bloomRise` / `bloomSettle` | ease-out 0.3 s to 0.9, then ease-in-out 0.6 s to 0.45 | A needs-you glow arriving, once |
 
-- **Reduce Motion:** no pulse (the dot, or the Remote Control symbol, holds still at 60% opacity), no working light (a still working-grey hairline instead), no bloom, and morphs become a 0.15 s crossfade.
+- **Reduce Motion:** no pulse (the dot, or the Remote Control symbol, holds still at 60% opacity), no working light (a still working-grey hairline instead), and no bloom.
 - **No loaders.** No spinners, progress bars or skeletons in Harmonic's own UI. While something loads, show the last result.
 
 ## Icons
@@ -137,8 +133,9 @@ SF Symbols only. All of these were checked on this Mac. Use hierarchical renderi
 |---|---|
 | Website / Video / 3D / Deck / Other folder | `globe` / `film` / `cube` / `doc.richtext` / `folder` |
 | New session | `plus` |
-| Compare | `rectangle.split.3x1` |
-| Show or hide the agent | `sidebar.right` |
+| Back to the grid | `square.grid.2x2` |
+| Expand / Collapse | `arrow.up.left.and.arrow.down.right` / `arrow.down.right.and.arrow.up.left` |
+| Search / Dictate | `magnifyingglass` / `mic` |
 | Pin / Pinned | `pin` / `pin.fill` |
 | Open in browser / Show in Finder | `safari` / `folder` |
 | Remote Control | `iphone` |
@@ -165,7 +162,7 @@ SF Symbols only. All of these were checked on this Mac. Use hierarchical renderi
 Every component is built on a native piece. Each one has a `#Preview` showing every state in light and dark, and appears in the Gallery window.
 
 **`StatusDot`** · native base: `Circle`
-- 8 pt; 6 pt for the per-idea dots in sidebar rows.
+- 8 pt.
 - States: working, needsYou, done, failed, idle.
 - The accessibility label is the status word.
 
@@ -178,61 +175,38 @@ Every component is built on a native piece. Each one has a `#Preview` showing ev
 - 16 pt in rows, 20 in headers.
 
 **`ProjectRow`** · native base: a sidebar `List` row
-- Glyph · name · idea dots (up to 4, then "+n").
-- States: default, hover, selected (system), dragging.
-- Context menu: Reveal in Finder, Change colour, Remove from Harmonic.
+- Glyph · name in `bodyStrong` · on hover, + for a new session in it.
+- Its sessions follow, one row each (`SessionRow`): status dot · name, indented 16 pt.
+- Context menu: New Session, Show in Finder, Remove from ZombieCrew.
 
 **`SessionGrid` / `SessionTile`** · native base: content cards in a scroll view (D24)
-- Tiles fill the window (`Tiling.columns`): up to four side by side as tall columns, then even rows (five are three over two, eight are four over four). If a tile would be narrower than 320 pt, the grid drops a column; if shorter than 380 pt (about 20 terminal lines, room for an agent's output above its input box and status line), it scrolls.
+- Tiles fill the window (`Tiling.columns`): up to four side by side as tall columns, then even rows (five are three over two, eight are four over four). If a tile would be narrower than 350 pt, the grid drops a column; if shorter than 380 pt (about 20 terminal lines, room for an agent's output above its input box and status line), it scrolls.
 - One surface (D36): the header sits on the terminal's background, in the terminal's light or dark, with no divider. No footer.
-- Header: status dot · title (keeps its room first) · agent (and project, in Pinned and All Sessions; "Making a copy…" while the copy is made) · result chip · Remote Control on Claude sessions (on: `iphone.radiowaves.left.and.right` in the accent on an accent-quaternary capsule; off: `iphone.slash`, secondary; on its way: the new symbol, secondary, pulsing. D30, D34) · Pin (`pin`, accent `pin.fill` when pinned) · Focus (`arrow.up.left.and.arrow.down.right`) · ⋯ menu (Pin, Keep, Show in Finder, Close). Double-click the header to focus.
-- The buttons show on hover and on the selected tile, fading in with `select`; Remote Control that's on and a pin show always. Right-click has the same actions.
-- Result chip (`ResultLink`, D36, D45): kind symbol (▶ for a video) · source (mono, up to 180 pt, middle-truncated) on a 6% primary capsule, 22 high; only the symbol when the header is narrow; nothing until there's a result. Click to open the result beside the terminal.
+- Header: status dot · title (keeps its room first) · what it's doing in words, orange when it needs you, red when it failed ("Wants to use Bash", "5-hour limit, resets 7pm") · project, when several are in view, and any agent but Claude; this gives way first · Remote Control and a pin, only while on (D30, D34) · ⋯ menu (Pin, Remote Control, Keep, Show in Finder, Close) · Expand. Double-click the header to expand or collapse.
+- ⋯ and Expand show on hover and on the selected tile, fading in with `select`. Right-click has the same actions.
 - Body: the live terminal (`SessionTerminal`).
 - States (`TileEdge`, D35): default (1 pt separator hairline), selected (2 pt accent line), working (a soft light travels clockwise round the edge; Reduce Motion: a still working-grey hairline), needs you (2 pt orange line with a 6 pt glow that blooms once, then holds). Orange wins over selected; the working light runs over the blue. The header's dot holds still in a tile.
 - Scrolling moves the page, except over the selected tile's terminal; ⌥ always moves the page (`GridScroll`, D46).
-- Clicking into a terminal selects its tile, so ⌘↩, ⌘R and the Idea menu act on the one you're typing in.
+- Expanded, the same tile fills the window: collapse in place of expand, and no selection line (D49).
+- Clicking into a terminal selects its tile, so ⌘↩ and the Session menu act on the one you're typing in.
 
 **`SessionTerminal`** · native base: SwiftTerm view on the text background
-- When the agent needs you, one orange line says what it's waiting for, right above where you answer.
+- Nothing covers the agent's text: what it's waiting for is in the header (D49).
 - After the agent ends, a glass bar at the bottom: what happened · Start Again (`.glassProminent`), which resumes its conversation.
 - There's no Harmonic input box; the agent's own prompt is in the terminal.
 
-**`FocusView`** · native base: `HSplitView`
-- The terminal fills the window. The result pane (`ResultView` + `ResultBar`) opens on the right when asked for, can be dragged wider, and closes with the bar's X or ⌥⌘I (D45). While it's closed, a result shows as a button in the toolbar (`ResultLabel`).
-
-**Layout picker** · native base: segmented `Picker` in the toolbar
-- Grid (`square.grid.2x2`) · Focus (`rectangle`, ⌘↩) · Compare (`rectangle.split.3x1`, ⇧⌘C, only for a project with two or more ideas).
+**Toolbar** · native base: `ToolbarItem`
+- Grid (`square.grid.2x2`, with its label), only while a session is expanded · the view's name, with "1 needs you · 2 working · 1 done" under it · the search field · + (⌘T).
 
 **Sidebar** · native base: `List` with selection
-- Pinned (`pin`, count) · All Sessions (`square.grid.2x2`, count) · Quick Sessions (`terminal` glyph, idea dots; once one exists) · then the Projects section (D26).
-- Pinned shows "Nothing pinned yet" until something is.
-- Bottom: Open a folder… (`folder.badge.plus`) and, at the trailing edge, Open by Voice (`mic`, ⌥⌘O; D37).
-- Voice line (`FolderOpenerCard`, D37): a glass card above them, 16 pt corners, 12 pt padding. Mic (accent `mic.fill`, pulsing, while listening; tap to stop or listen again) · "Say or type a folder" field, which fills as you speak and which you can correct. Below it: "Listening. Pause when you're done.", or a small spinner with "Asking Claude Code which folder…", or why nothing opened, or ↩ opens it · esc cancels.
-
-**`IdeaTabs` / `IdeaTab`** · native base: plain buttons in the toolbar's principal slot, which macOS puts on glass. Shown in Focus.
-- Status dot · title, in a capsule 28 pt high, at most 200 pt wide.
-- States: default, selected (fill, semibold), needs you (orange ring, so it reads without colour alone).
-- Context menu: Keep This One, Show in Finder, Close Idea.
-- Keys: ⌘1–9.
-
-**`ResultView`** · native base: `WebView`, AppKit `AVPlayerView`, SceneKit `SCNView`, `QLPreviewView`
-- Picks a viewer by result kind (D22).
-- 3D models sit on a turntable: three-quarter view, soft studio light, drag to orbit. Print files (STL, OBJ, PLY) are turned Z-up and given one matte light-grey material.
-- Never shows a spinner.
-
-**`ResultBar`** · native base: a glass capsule in the result's bottom safe-area inset
-- Status dot · status word · source (mono, middle-truncated) · ask the agent (D38) · Lock (`lock.open` / `lock.fill`: keep showing this result) · Reload · Show in Finder or Open in Safari.
-- Ask the agent: on a video, Ask About This Frame (`camera.viewfinder`) and Ask About the Whole Video (`square.grid.3x3`); on an image file, Ask About This Image (`text.bubble`). Each types a line with the image's path into the agent's prompt, without Return, and puts the keyboard there.
+- All Sessions (`square.grid.2x2`, count) · Pinned (`pin`, count), only when something is · Projects, each with its sessions, Quick Sessions last (D26, D49).
+- The highlighted row is what's on screen: the session when it's on its own, else the set in view.
+- Bottom, in this order: a message (`NoticeCard`), the needs-you list, Open a folder… (`folder.badge.plus`).
+- Needs you: orange at 10% on a 16 pt card, up to four sessions, each with its name and what it asked. Click one to open it; ⌘J goes to the next.
 
 **`Backdrop`** · native base: `MeshGradient` and `Canvas`
 - The window colour, washed with the project's hue from two corners (22% in dark, 10% in light), plus a 1.5 pt dot grid every 24 pt.
-- Static. Only behind empty and waiting screens and compare, never behind a result.
-
-**`CompareCard`** · native base: content card
-- Header (status dot · name · agent; click to focus the idea) · the result · "Keep this one" (`.glass`), only when there's a result.
-- Up to four cards, ideas with a result first, newest first.
-- Keeping shows a notice with Undo (⌘Z).
+- Static. Only behind empty and waiting screens.
 
 **`SessionComposer` / `DraftControls` / `DraftTile`** · a new session before it starts (D28)
 - As the grid's last tile (`DraftTile`: accent border, "New session" header, × to cancel). Like a session's tile, one surface on the terminal's background (D36).
@@ -240,25 +214,26 @@ Every component is built on a native piece. Each one has a `#Preview` showing ev
 - The line: `›` and a plain field in `mono`, on the terminal theme's own background and text colour, so it reads as the terminal it becomes. Placeholder "What do you want to try?". Under it, keycaps for what Return does now ("↩ opens Claude Code" when empty, "↩ starts it") and "esc cancels".
 - `DraftControls`, in the result line's place: the project chip (glyph and name, or `tray` and "No project"; a menu of open projects, No Project, and "Guess From What I Type" after a manual pick), then installed agents as capsules with ⌃1–3 keycaps.
 - In an empty project the line is all there is, so Esc clears it instead ("esc clears").
-- While a draft or the Go To palette is open, terminals don't take the keyboard back, and no other tile shows the selection border.
+- While a draft or search is open, terminals don't take the keyboard back, and no other tile shows the selection border.
 
 **`ClaudeTrustSheet`** · once, before the first Claude session in an untrusted copy (D28)
 - Sheet, 560 pt: `heading` "Let Claude Code work in Harmonic's folders" · one `detail` line · a 260 pt terminal running `claude` in Harmonic's folder · "Ask in Each Session" (Esc).
 - Closes by itself when Claude records the answer.
 
-**`GoToPalette`** · ⌘K, floating glass at the top of the window (D28)
-- 520 pt wide · a `heading` field ("Go to a session or project, or reopen one") · rows of status dot, title, project · agent; then projects; then closed sessions (`arrow.uturn.backward`, title, "project · closed 2 hours ago"; D39). The list scrolls past 360 pt.
-- Empty: sessions that need you first, then newest, then projects, then the five closed most recently. Typed: word starts, then anywhere, then letters in order; on a tie, open sessions before projects before closed ones.
-- Return on a closed session reopens it.
-- ↑↓ move, Return goes, Esc or a click outside closes.
+**`SearchField` / `SearchResults`** · native base: `NSTextField` in the toolbar, because SwiftUI can't give the keyboard to a field there (D49)
+- Glass · placeholder "Search sessions" · ⌘K at the right, replaced by the microphone while it's open. Clicking the microphone listens; it stops when you pause (D50).
+- Results: an opaque card under the field, top right, with a hairline and a shadow. All · Open · Closed (Tab moves between them), then headed sections.
+- A row: status dot or symbol · name · where it is and what you last asked · when.
+- Empty: what needs you, open sessions by last use, the three closed last. Typed: the section with the closest match first. Closed: everything by day, newest first.
+- ↑↓ move, Return opens, Esc or a click anywhere else closes.
 
 **`OnboardingView` / `AgentRow`** · the whole window until a project is open
 - Backdrop · "Harmonic" in `display` · one line.
 - One glass card of rows: symbol · name · version or sign-in state · Ready, Sign in or Install. Install and sign-in run in a terminal sheet.
 - Then "Open a folder…" (`.glassProminent`, extra large). A folder can be dropped anywhere.
 
-**`NoticeBar`** · native base: a glass capsule at the bottom of the window
-- One line · Undo (⌘Z) when the action can be undone. Leaves after 6 s.
+**`NoticeCard`** · native base: a glass card at the bottom of the sidebar, or of the window when the sidebar is hidden
+- Up to six lines · Undo (⌘Z) when the action can be undone. Leaves after 8 s.
 
 **Empty states** · native base: `ContentUnavailableView`
 - Symbol, one heading, one line.
@@ -275,11 +250,9 @@ These are the small things that make it feel made. Each one gets built, checked 
 
 - Continuous corners everywhere, and concentric corners for anything nested in the window.
 - The working dot is the only motion while agents work.
-- The idea tab strip morphs when a tab is added or closed. Tabs never jump.
-- A terminal keeps running and keeps its scrollback as it moves between grid, Focus and tabs: one view per idea, handed to whichever host came on screen last.
+- A terminal keeps running and keeps its scrollback as it moves between the grid and the whole window: one view per session, handed to whichever host came on screen last.
 - Keeping an idea can be undone with ⌘Z. There are no "Are you sure?" dialogs.
 - The terminal's ANSI colours are system colours, so agent output looks native in every appearance.
-- A path in the status bar truncates in the middle (`/Users/…/out/final.mp4`), never at the end.
 - Reduce Motion, Reduce Transparency and Increase Contrast are each checked in the Gallery.
 
 ## Liquid Glass references

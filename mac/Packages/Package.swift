@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
-// One local package, five modules. Dependencies only point down (D13):
-// App → ResultKit, AgentKit, Workspace → HarmonicCore; App → HarmonicDesign.
+// One local package, four modules. Dependencies only point down (D13):
+// App → AgentKit, Workspace → HarmonicCore; App → HarmonicDesign.
 // HarmonicDesign imports nothing of ours, so the Gallery renders without app logic.
 import PackageDescription
 
@@ -12,7 +12,6 @@ let package = Package(
         .library(name: "HarmonicCore", targets: ["HarmonicCore"]),
         .library(name: "AgentKit", targets: ["AgentKit"]),
         .library(name: "Workspace", targets: ["Workspace"]),
-        .library(name: "ResultKit", targets: ["ResultKit"]),
     ],
     dependencies: [
         // The PTY, and the emulator when TerminalEngine is swiftterm (D15).
@@ -32,10 +31,8 @@ let package = Package(
                 .product(name: "GhosttyTheme", package: "libghostty-spm"),
             ]),
         .target(name: "Workspace", dependencies: ["HarmonicCore"]),
-        .target(name: "ResultKit", dependencies: ["HarmonicCore"]),
         .testTarget(name: "HarmonicDesignTests", dependencies: ["HarmonicDesign"]),
         .testTarget(name: "HarmonicCoreTests", dependencies: ["HarmonicCore"]),
-        .testTarget(name: "ResultKitTests", dependencies: ["ResultKit"]),
         .testTarget(name: "AgentKitTests", dependencies: ["AgentKit"]),
         .testTarget(name: "WorkspaceTests", dependencies: ["Workspace"]),
     ],

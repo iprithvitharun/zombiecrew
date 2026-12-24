@@ -154,6 +154,39 @@ struct CopiesTests {
         #expect(!idea.isInPlace)
     }
 
+    @Test("Sessions in a real folder get back a flag they lost; copies stay copies")
+    func restoresInPlace() async throws {
+        let folder = try makeFolder(["notes.txt": "mine"])
+        var project = await ProjectInspector.project(at: folder, hue: "blue")
+        let paths = AppPaths(root: folder.deletingLastPathComponent().appending(path: "support"))
+        var quick = Project(name: "Quick Sessions", path: paths.quickSessions.path, kind: .quick, hue: "indigo")
+        func idea(at path: String) -> Idea {
+            Idea(title: "Old", task: "", agent: .claude, slug: "old", copyPath: path)
+        }
+        let clone = AppPaths.clone(project: project, slug: "old").path
+        project.ideas = [idea(at: folder.path), idea(at: clone)]
+        quick.ideas = [idea(at: AppPaths.workspace.path)]
+        let closed = [
+            ClosedIdea(idea: idea(at: folder.path), projectID: project.id, trashedPath: nil),
+            ClosedIdea(idea: idea(at: NSHomeDirectory()), projectID: quick.id, trashedPath: nil),
+            ClosedIdea(idea: idea(at: AppPaths.workspace.path), projectID: quick.id, trashedPath: nil),
+            ClosedIdea(idea: idea(at: clone), projectID: project.id, trashedPath: "/x"),
+            ClosedIdea(
+                idea: idea(at: paths.worktree(project: project, slug: "old").path), projectID: project.id,
+                trashedPath: "/x"),
+            ClosedIdea(
+                idea: idea(at: paths.quickSessions.appending(path: "old").path), projectID: quick.id, trashedPath: "/x"),
+        ]
+
+        // The app refuses this one before the repair, and reopens it after.
+        await #expect(throws: Copies.Failure.self) { try await Copies.reopen(closed[0], in: project) }
+        let file = Copies.restoringInPlace(LibraryFile(projects: [project, quick], closed: closed))
+        #expect(file.projects.map { $0.ideas.map(\.inPlace) } == [[true, nil], [true]])
+        #expect(file.closed.map(\.idea.inPlace) == [true, true, true, nil, nil, nil])
+        #expect(try await Copies.reopen(file.closed[0], in: project))
+        #expect(Copies.restoringInPlace(file) == file)
+    }
+
     @Test("A closed repo idea survives a relaunch's prune and comes back, from the Trash or from its branch")
     func reopenClosed() async throws {
         let folder = try makeFolder(["index.html": "<h1>Hi</h1>"])

@@ -156,7 +156,7 @@ struct DraftControls: View {
                         }
                         .padding(.leading, Spacing.s)
                         .padding(.trailing, Spacing.xs)
-                        .frame(height: Metrics.ideaTabHeight)
+                        .frame(height: Metrics.chipHeight)
                         .background { if kind == chosen { Capsule().fill(.primary.opacity(0.1)) } }
                         .contentShape(Capsule())
                     }

@@ -46,4 +46,29 @@ struct FolderMatcherTests {
     func filler() {
         #expect(FolderMatcher.spokenName(in: "Can you open the Meal-Planner repo please") == "meal planner")
     }
+
+    @Test("Search lists every folder a name could mean, the exact one first")
+    func matches() {
+        let names = FolderMatcher.matches(for: "open the meal planner", among: folders).map(\.lastPathComponent)
+        #expect(names.first == "meal-planner")
+        #expect(names.count > 1)
+        #expect(FolderMatcher.matches(for: "me", among: folders).isEmpty)
+        #expect(FolderMatcher.matches(for: "meal", among: folders, limit: 1).count == 1)
+    }
+
+    @Test("Folders macOS guards are read only when a project already lives in them")
+    func guardedFolders() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "crew-home-\(UUID().uuidString)")
+        for path in ["Developer/tools", "Documents/notes", "Documents/GitHub/shop", "Documents/GitHub/blog", "Desktop/art"] {
+            try FileManager.default.createDirectory(at: home.appending(path: path), withIntermediateDirectories: true)
+        }
+        func names(_ projects: [String]) -> Set<String> {
+            Set(FolderMatcher.candidates(home: home, projectPaths: projects.map { home.appending(path: $0).path })
+                .map(\.lastPathComponent))
+        }
+        #expect(names([]) == ["tools"])
+        #expect(names(["Developer/tools"]) == ["tools"])
+        #expect(names(["Documents/GitHub/shop"]) == ["tools", "notes", "shop", "blog"])
+        #expect(names(["Desktop/art"]) == ["tools", "art"])
+    }
 }

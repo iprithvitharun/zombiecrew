@@ -2,16 +2,24 @@ import HarmonicCore
 import HarmonicDesign
 import SwiftUI
 
-/// First launch shows onboarding; after that, projects in the sidebar and their sessions beside it.
+/// First launch shows onboarding; after that, projects and their sessions in the sidebar, and their
+/// terminals beside it.
 struct RootView: View {
     @Environment(Library.self) private var library
+    @State private var columns = NavigationSplitViewVisibility.automatic
 
     var body: some View {
         Group {
             if library.projects.isEmpty {
+                // Search works before there's a project: it brings in Claude conversations from terminals (D42).
                 OnboardingView()
+                    .searchResults()
+                    .toolbar {
+                        ToolbarSpacer(.flexible)
+                        ToolbarItem { SearchField() }
+                    }
             } else {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columns) {
                     Sidebar()
                         .navigationSplitViewColumnWidth(
                             min: Metrics.sidebarWidth.min, ideal: Metrics.sidebarWidth.ideal,
@@ -22,26 +30,44 @@ struct RootView: View {
             }
         }
         .frame(minWidth: Metrics.windowMinimum.width, minHeight: Metrics.windowMinimum.height)
-        .overlay(alignment: .bottom) { NoticeBar() }
+        // The sidebar shows notices when it's there: anywhere else they'd cover a terminal.
+        .overlay(alignment: .bottom) {
+            if library.projects.isEmpty || columns == .detailOnly {
+                NoticeCard().frame(maxWidth: Metrics.promptWidth).padding(.bottom, Spacing.xl)
+            }
+        }
         .sheet(isPresented: Binding(get: { library.isAskingTrust }, set: { _ in })) { ClaudeTrustSheet() }
-        .overlay(alignment: .top) {
-            if library.isShowingGoTo {
-                ZStack(alignment: .top) {
-                    // A click anywhere else puts the palette away.
-                    Color.clear.contentShape(.rect).onTapGesture { library.isShowingGoTo = false }
-                    GoToPalette().padding(.top, Spacing.xxl * 2)
+    }
+}
+
+/// Search's list over the content, under its field in the toolbar.
+private struct SearchOverlay: ViewModifier {
+    @Environment(Library.self) private var library
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topTrailing) {
+            if library.search.isOpen {
+                ZStack(alignment: .topTrailing) {
+                    // A click anywhere else puts it away.
+                    Color.clear.contentShape(.rect).onTapGesture { library.search.close() }
+                    SearchResults().padding(Spacing.s)
                 }
             }
         }
     }
 }
 
-/// The sessions in scope, as a grid, one in focus, or results compared (D24).
+extension View {
+    fileprivate func searchResults() -> some View { modifier(SearchOverlay()) }
+}
+
+/// The sessions in scope, as tiles, or one of them on its own (D24).
 private struct MainArea: View {
     @Environment(Library.self) private var library
 
     var body: some View {
         content
+            .searchResults()
             .navigationTitle(title)
             .navigationSubtitle(summary)
             .toolbar { MainToolbar() }
@@ -60,30 +86,29 @@ private struct MainArea: View {
                 "No sessions yet", systemImage: "square.grid.2x2",
                 description: Text("Press ⌘T and say what you want. Every session's agent shows up here."))
         } else {
-            switch library.shownLayout {
+            switch library.layout {
             case .grid:
                 SessionGrid(ideas: ideas, showsProject: library.selectedProject == nil)
             case .focus:
                 if let idea = library.selectedIdea, let session = library.sessions[idea.id] {
-                    FocusView(idea: idea, session: session)
+                    SessionTile(idea: idea, session: session, showsProject: library.selectedProject == nil)
+                        .padding(Spacing.s)
                         .id(idea.id)
                 }
-            case .compare:
-                if let project = library.selectedProject { CompareView(project: project) }
             }
         }
     }
-}
 
-extension MainArea {
     /// What the sessions in view are doing, at a glance (D36): "2 working · 1 needs you", or nothing.
     private var summary: String {
-        let statuses = library.ideasInScope.compactMap { library.sessions[$0.id]?.status.display }
+        let statuses = library.ideasInScope.compactMap { library.sessions[$0.id]?.status }
         let working = statuses.filter { $0 == .working }.count
         let waiting = statuses.filter { $0 == .needsYou }.count
+        let done = statuses.filter { $0 == .done }.count
         var parts: [String] = []
+        if waiting > 0 { parts.append(waiting == 1 ? String(localized: "1 needs you") : String(localized: "\(waiting) need you")) }
         if working > 0 { parts.append(String(localized: "\(working) working")) }
-        if waiting > 0 { parts.append(String(localized: "\(waiting) need you")) }
+        if done > 0 { parts.append(String(localized: "\(done) done")) }
         return parts.joined(separator: " · ")
     }
 
@@ -96,97 +121,55 @@ extension MainArea {
     }
 }
 
+/// The same three things wherever you are: the way back to the tiles, search, and a new session.
 private struct MainToolbar: ToolbarContent {
     @Environment(Library.self) private var library
 
     var body: some ToolbarContent {
-        let ideas = library.ideasInScope
-        if library.shownLayout == .focus, ideas.count > 1 {
-            ToolbarItem(placement: .principal) { IdeaTabs(ideas: ideas) }
+        // One session is on its own: one click brings the rest back (D49).
+        if library.layout == .focus, !library.ideasInScope.isEmpty {
+            ToolbarItem(placement: .navigation) {
+                Button { library.layout = .grid } label: {
+                    Label("Grid", systemImage: "square.grid.2x2").labelStyle(.titleAndIcon)
+                }
+                .help("Back to every session (⌘↩)")
+            }
         }
+        ToolbarItem(placement: .primaryAction) { SearchField() }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            if library.reopenable.isEmpty {
-                Button("New Session", systemImage: "plus") { library.newSession() }
-                    .help("New session (⌘T)")
-            } else {
-                // Click for a new session; the arrow lists closed ones to reopen (D39).
-                Menu {
-                    Section("Reopen") {
-                        ForEach(library.reopenable.prefix(5)) { closed in
-                            Button(closed.idea.title) { library.reopen(closed) }
-                        }
-                    }
-                    Button("Search Closed Sessions…") { library.isShowingGoTo = true }
-                } label: {
-                    Label("New Session", systemImage: "plus")
-                } primaryAction: {
-                    library.newSession()
-                }
-                .help("New session (⌘T), or reopen a closed one (⇧⌘T)")
-            }
+            Button("New Session", systemImage: "plus") { library.newSession() }
+                .help("New session (⌘T)")
         }
-        // In a tile the result is a chip in its header. Expanded, there's no header, so it's here (D45).
-        if library.shownLayout == .focus, !library.isShowingResult, let idea = library.selectedIdea,
-            let result = library.selectedResult
-        {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    library.openResult(of: idea)
-                } label: {
-                    ResultLabel(result: result)
-                }
-                .help("\(result.openVerb) \(result.label) beside the terminal (⌥⌘I)")
-            }
-        }
-        if !ideas.isEmpty {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) {
-                Picker("Layout", selection: layout) {
-                    Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
-                    Label("Focus", systemImage: "rectangle").tag(Layout.focus)
-                    if library.canCompare {
-                        Label("Compare", systemImage: "rectangle.split.3x1").tag(Layout.compare)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelStyle(.iconOnly)
-                .help("Grid: every session. Focus: one, filling the window (⌘↩). Compare: results side by side (⇧⌘C).")
-            }
-        }
-    }
-
-    /// Reads what's on screen, so the picker never shows Compare selected when it fell back to the grid.
-    private var layout: Binding<Layout> {
-        Binding(get: { library.shownLayout }, set: { library.layout = $0 })
     }
 }
 
-/// A short message with Undo, at the bottom of the window. Goes away by itself.
-private struct NoticeBar: View {
+/// A short message, with Undo where there's something to undo. Goes away by itself.
+struct NoticeCard: View {
     @Environment(Library.self) private var library
 
     var body: some View {
         if let notice = library.notice {
-            HStack(spacing: Spacing.m) {
-                Text(notice.message).textStyle(.body).lineLimit(2)
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
+                // A limit, not `fixedSize`: at no width that asks for one letter a line, and the window's
+                // content grew taller than the window while a long message showed.
+                Text(notice.message).font(TextStyle.detail.font).lineLimit(6).help(notice.message)
+                Spacer(minLength: 0)
                 if let undo = notice.undo {
                     Button("Undo") {
                         undo()
                         library.notice = nil
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.link)
                     .help("Undo (⌘Z)")
                 }
             }
-            .padding(.horizontal, Spacing.l)
-            .frame(minHeight: 40)
-            .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, Spacing.xl)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .padding(Spacing.m)
+            .glassEffect(.regular, in: Shapes.card)
+            .transition(.opacity)
             .task(id: notice.id) {
-                try? await Task.sleep(for: .seconds(6))
-                // Cancelled when another message takes its place, which has its own six seconds.
+                try? await Task.sleep(for: .seconds(8))
+                // Cancelled when another message takes its place, which has its own time.
                 guard !Task.isCancelled else { return }
                 withAnimation(Motion.layout) { library.notice = nil }
             }

@@ -277,10 +277,6 @@ extension Library {
                 : "More than one session is called “\(reference)”. Use its ID from `crew sessions`.")
     }
 
-    private func idea(_ id: UUID) -> Idea? {
-        project(containing: id)?.ideas.first { $0.id == id }
-    }
-
     private func shortID(_ idea: Idea) -> String {
         String(idea.id.uuidString.lowercased().prefix(8))
     }

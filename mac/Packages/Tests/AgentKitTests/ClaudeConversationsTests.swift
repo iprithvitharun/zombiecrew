@@ -66,4 +66,11 @@ struct ClaudeConversationsTests {
         #expect(!ClaudeConversationIndex.isClaude(0))
         #expect(!ClaudeConversationIndex.isClaude(999_999))
     }
+
+    @Test("The last thing asked in each conversation, never a slash command")
+    func lastPrompts() async throws {
+        let prompts = await ClaudeConversationIndex(claudeHome: try claudeHome().home).lastPrompts()
+        #expect(prompts["renamed"] == "And a shopping list")
+        #expect(prompts["plain"] == "Fix the footer")
+    }
 }

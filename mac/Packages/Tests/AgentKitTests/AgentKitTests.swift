@@ -17,9 +17,10 @@ struct HookTests {
     func helperRoundTrip() async throws {
         let paths = try temporaryPaths()
         let idea = UUID()
-        for (payload, atPrompt) in [
-            (#"{"message":"Claude needs your permission","notification_type":"permission_prompt"}"#, false),
-            (#"{"message":"Claude is waiting for your input","notification_type":"idle_prompt"}"#, true),
+        for (payload, kind) in [
+            (#"{"message":"Claude needs your permission","notification_type":"permission_prompt"}"#,
+                HookEvent.Kind.asks(AgentRequest(.message("Claude needs your permission")))),
+            (#"{"message":"Claude is waiting for your input","notification_type":"idle_prompt"}"#, .atPrompt),
         ] {
             let script = "echo \(payload.shellQuoted) | \(paths.helper.path.shellQuoted) hook notification"
             _ = try await Shell.run(
@@ -29,28 +30,90 @@ struct HookTests {
             let files = try FileManager.default.contentsOfDirectory(at: paths.inbox, includingPropertiesForKeys: nil)
             #expect(files.count == 1)
             let event = try #require(files.first.flatMap(HookEvent.take))
-            let message = atPrompt ? "Claude is waiting for your input" : "Claude needs your permission"
-            #expect(event == HookEvent(ideaID: idea, kind: .needsYou(message: message, atPrompt: atPrompt)))
+            #expect(event == HookEvent(ideaID: idea, kind: kind))
             #expect(try FileManager.default.contentsOfDirectory(atPath: paths.inbox.path).isEmpty)
         }
     }
 
-    @Test("`crew show` resolves relative paths against the agent's folder")
+    @Test("Old conversations can still call `crew show`, which now says what to do instead")
     func show() async throws {
         let paths = try temporaryPaths()
-        let idea = UUID()
-        _ = try await Shell.run(
+        let answer = try await Shell.run(
             "/usr/bin/env",
             [
-                "HARMONIC_INBOX=\(paths.inbox.path)", "HARMONIC_IDEA_ID=\(idea.uuidString)", paths.helper.path, "show",
+                "HARMONIC_INBOX=\(paths.inbox.path)", "HARMONIC_IDEA_ID=\(UUID().uuidString)", paths.helper.path, "show",
                 "out/final.mp4",
-            ],
-            in: URL(filePath: "/tmp"))
-        let file = try #require(
-            try FileManager.default.contentsOfDirectory(at: paths.inbox, includingPropertiesForKeys: nil).first)
-        // /tmp is a symlink to /private/tmp, so compare the tail.
-        guard case .show(let target) = HookEvent.take(file)?.kind else { Issue.record("not a show event"); return }
-        #expect(target.hasSuffix("/tmp/out/final.mp4"))
+            ])
+        #expect(answer.contains("full path"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: paths.inbox.path).isEmpty)
+    }
+
+    /// The kind of event one hook payload becomes.
+    private func kind(_ event: String, _ payload: String) throws -> HookEvent.Kind? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "\(UUID().uuidString).\(event).1.json")
+        try Data(payload.utf8).write(to: file)
+        return HookEvent.take(file)?.kind
+    }
+
+    @Test("Only a question turns a session orange; Claude's reminders and news don't (D48)")
+    func notifications() throws {
+        func notified(_ type: String) throws -> HookEvent.Kind? {
+            try kind("notification", #"{"message":"m","notification_type":"\#(type)"}"#)
+        }
+        for type in ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input", "quota_auto_resume_stale"] {
+            #expect(try notified(type) == .asks(AgentRequest(.message("m"))), "\(type)")
+        }
+        for type in ["auth_success", "elicitation_complete", "agent_completed", "plugin_notification", "something_new"] {
+            #expect(try notified(type) == nil, "\(type)")
+        }
+        #expect(try notified("idle_prompt") == .atPrompt)
+        #expect(try notified("quota_auto_resume_fired") == .working(byUser: false))
+        // Claude Code from before notifications had types.
+        #expect(try kind("notification", #"{"message":"Claude is waiting for your input"}"#) == .atPrompt)
+        #expect(try kind("notification", #"{"message":"Claude needs your permission"}"#)
+            == .asks(AgentRequest(.message("Claude needs your permission"))))
+    }
+
+    @Test("Every way a turn can end")
+    func endings() throws {
+        #expect(try kind("stop", #"{"background_tasks":[]}"#) == .done(asking: nil))
+        #expect(try kind("stop", "{}") == .done(asking: nil))
+        // A dev server isn't work in progress; an agent Claude is waiting for is.
+        #expect(try kind("stop", #"{"background_tasks":[{"type":"shell","status":"running"}]}"#) == .done(asking: nil))
+        // Teammates stay on with nothing to do.
+        #expect(try kind("stop", #"{"background_tasks":[{"type":"teammate","status":"running"}]}"#) == .done(asking: nil))
+        #expect(
+            try kind("stop", #"{"last_assistant_message":"Both are built. Which one should I ship?"}"#)
+                == .done(asking: ClosingQuestion(in: "Which one should I ship?")))
+        // Stopping a turn also ends its tool, which isn't Claude going on.
+        #expect(try kind("tool", #"{"tool_name":"Bash","is_interrupt":true}"#) == nil)
+        #expect(
+            try kind(
+                "stop",
+                #"{"background_tasks":[{"type":"subagent","status":"running"},{"type":"workflow","status":"running"},{"type":"subagent","status":"completed"}]}"#
+            ) == .waitingForAgents(2, asking: nil))
+        #expect(try kind("interrupt", #"{"source":"user","reason":"stop"}"#) == .interrupted)
+        #expect(
+            try kind(
+                "stop-failure",
+                #"{"error":"rate_limit","last_assistant_message":"You've hit your 5-hour limit · resets 7pm (Asia/Calcutta) · out of usage credits"}"#
+            ) == .limited(message: "5-hour limit, resets 7pm"))
+        #expect(
+            try kind("stop-failure", #"{"error":"authentication_failed","last_assistant_message":"Please run /login"}"#)
+                == .errored(message: "Please run /login"))
+    }
+
+    @Test(
+        "A limit message is cut to what fits",
+        arguments: [
+            ("You've hit your weekly limit · resets Dec 27 at 9am (Asia/Calcutta)", "weekly limit, resets Dec 27 at 9am"),
+            ("You've hit your session limit", "session limit"),
+            ("API Error: Rate limit reached", "API Error: Rate limit reached"),
+        ])
+    func limits(message: String, expected: String) {
+        #expect(HookEvent.shortLimit(message) == expected)
     }
 
     @Test("The helper does nothing outside an idea's terminal")
@@ -60,23 +123,6 @@ struct HookTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: paths.inbox.path).isEmpty)
     }
 
-    @Test("The end of a turn carries what the agent said, from Claude and from Codex")
-    func closingMessage() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let idea = UUID()
-        for (event, payload, expected) in [
-            ("stop", #"{"last_assistant_message":"Saved to `/tmp/a b.mp4`"}"#, "Saved to `/tmp/a b.mp4`"),
-            ("stop", #"{"stop_hook_active":false}"#, nil),
-            ("stop", #"{"last_assistant_message":""}"#, nil),
-            ("codex", #"{"type":"agent-turn-complete","last-assistant-message":"Made a.png"}"#, "Made a.png"),
-        ] as [(String, String, String?)] {
-            let file = folder.appending(path: "\(idea.uuidString).\(event).1.json")
-            try Data(payload.utf8).write(to: file)
-            #expect(HookEvent.take(file) == HookEvent(ideaID: idea, kind: .done, message: expected))
-        }
-    }
-
     @Test("Codex's turn-complete notification means done; other files are ignored")
     func codex() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -84,15 +130,23 @@ struct HookTests {
         let idea = UUID()
         let file = folder.appending(path: "\(idea.uuidString).codex.1.json")
         try Data(#"{"type":"agent-turn-complete"}"#.utf8).write(to: file)
-        #expect(HookEvent.take(file) == HookEvent(ideaID: idea, kind: .done))
+        #expect(HookEvent.take(file) == HookEvent(ideaID: idea, kind: .done(asking: nil)))
 
         let named = folder.appending(path: "\(idea.uuidString).codex.2.json")
         try Data(#"{"type":"agent-turn-complete","input-messages":["Make a packing list"]}"#.utf8).write(to: named)
-        #expect(HookEvent.take(named) == HookEvent(ideaID: idea, kind: .done, prompt: "Make a packing list"))
+        #expect(HookEvent.take(named) == HookEvent(ideaID: idea, kind: .done(asking: nil), prompt: "Make a packing list"))
 
         let threaded = folder.appending(path: "\(idea.uuidString).codex.3.json")
         try Data(#"{"type":"agent-turn-complete","thread-id":"019a-thread"}"#.utf8).write(to: threaded)
-        #expect(HookEvent.take(threaded) == HookEvent(ideaID: idea, kind: .done, sessionID: "019a-thread"))
+        #expect(HookEvent.take(threaded) == HookEvent(ideaID: idea, kind: .done(asking: nil), sessionID: "019a-thread"))
+
+        // The turn Codex names a task in ends while the real one is still working.
+        let naming = folder.appending(path: "\(idea.uuidString).codex.4.json")
+        try Data(
+            #"{"type":"agent-turn-complete","thread-id":"other","input-messages":["Generate a concise, single-line task title"],"last-assistant-message":"{\"title\":\"Pack for the trip\"}"}"#
+                .utf8
+        ).write(to: naming)
+        #expect(HookEvent.take(naming) == nil)
 
         let temp = folder.appending(path: ".123.456")
         try Data("{}".utf8).write(to: temp)
@@ -113,7 +167,7 @@ struct HookTests {
         let file = folder.appending(path: "\(idea.uuidString).prompt.1.json")
         try Data(#"{"session_id":"s","prompt":"Fix the header"}"#.utf8).write(to: file)
         #expect(
-            HookEvent.take(file) == HookEvent(ideaID: idea, kind: .working, prompt: "Fix the header", sessionID: "s"))
+            HookEvent.take(file) == HookEvent(ideaID: idea, kind: .working(byUser: true), prompt: "Fix the header", sessionID: "s"))
         let tool = folder.appending(path: "\(idea.uuidString).tool.1.json")
         try Data(#"{"prompt":"not a prompt event"}"#.utf8).write(to: tool)
         #expect(HookEvent.take(tool)?.prompt == nil)
@@ -126,10 +180,10 @@ struct HookTests {
         let idea = UUID()
         let new = folder.appending(path: "\(idea.uuidString).session.1.json")
         try Data(#"{"session_id":"a","source":"startup","transcript_path":"/t/a.jsonl"}"#.utf8).write(to: new)
-        #expect(HookEvent.take(new) == HookEvent(ideaID: idea, kind: .started, transcriptPath: "/t/a.jsonl"))
+        #expect(HookEvent.take(new) == HookEvent(ideaID: idea, kind: .started(cleared: false), transcriptPath: "/t/a.jsonl"))
         let cleared = folder.appending(path: "\(idea.uuidString).session.2.json")
         try Data(#"{"session_id":"b","source":"clear"}"#.utf8).write(to: cleared)
-        #expect(HookEvent.take(cleared)?.kind == .started)
+        #expect(HookEvent.take(cleared)?.kind == .started(cleared: true))
         let resumed = folder.appending(path: "\(idea.uuidString).session.3.json")
         try Data(#"{"session_id":"c","source":"resume"}"#.utf8).write(to: resumed)
         #expect(HookEvent.take(resumed)?.kind == .session(id: "c"))
@@ -142,7 +196,7 @@ struct HookTests {
         let idea = UUID()
         let file = folder.appending(path: "\(idea.uuidString).prompt.1.json")
         try Data(#"{"prompt":"/review 12","transcript_path":"/t/s.jsonl"}"#.utf8).write(to: file)
-        #expect(HookEvent.take(file) == HookEvent(ideaID: idea, kind: .working, transcriptPath: "/t/s.jsonl"))
+        #expect(HookEvent.take(file) == HookEvent(ideaID: idea, kind: .working(byUser: true), transcriptPath: "/t/s.jsonl"))
         #expect(HookEvent.slashCommand("/model") == "model")
         #expect(HookEvent.slashCommand("  /plugin:review-pr 12") == "plugin:review-pr")
         #expect(HookEvent.slashCommand("/Users/me/notes.md what's in here?") == nil)
@@ -219,13 +273,31 @@ struct HookTests {
         let data = try Helper.claudeSettings(helper: "/x/crew")
         let hooks = try #require(
             (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["hooks"] as? [String: Any])
-        #expect(Set(hooks.keys) == ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop"])
+        let everyVersion: Set = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop"]
+        #expect(Set(hooks.keys) == everyVersion.union(["StopFailure", "Interrupt", "PermissionRequest", "PostToolUseFailure"]))
+        let older = try JSONSerialization.jsonObject(
+            with: Helper.claudeSettings(helper: "/x/crew", reportsEveryEnding: false, holdSpaceToTalk: false))
+        #expect(Set(((older as? [String: Any])?["hooks"] as? [String: Any] ?? [:]).keys) == everyVersion)
+        #expect((older as? [String: Any])?["voice"] == nil)
         let allowed = (try JSONSerialization.jsonObject(with: data) as? [String: Any])
             .flatMap { $0["permissions"] as? [String: Any] }?["allow"] as? [String]
         #expect(allowed == [
                 "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
                 "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
             ], "only reading")
+    }
+}
+
+@Suite("Claude Code versions")
+struct ClaudeVersionTests {
+    @Test(
+        "Hooks an older Claude would warn about wait for one that knows them",
+        arguments: [
+            ("2.1.358 (Claude Code)", true), ("2.1.335", true), ("2.2.0", true), ("3.0.1", true),
+            ("2.1.334 (Claude Code)", false), ("1.9.999", false), ("", false), (nil, false),
+        ] as [(String?, Bool)])
+    func endings(version: String?, knows: Bool) {
+        #expect(Helper.reportsEveryEnding(version) == knows)
     }
 }
 

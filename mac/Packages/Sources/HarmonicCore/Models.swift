@@ -42,10 +42,13 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     public var branch: String?
     /// Claude's session id from its SessionStart hook, for `claude --resume`.
     public var sessionID: String?
-    /// The last result shown: a file path or a URL. Restored on relaunch.
-    public var result: String?
-    /// The result is locked: new results don't replace it. Optional, so older libraries still read.
-    public var locksResult: Bool?
+    /// The title is the user's own, given with Claude's `/rename`, so /clear leaves it alone (D48).
+    public var isNamedByUser: Bool?
+    /// When its agent last started, finished or asked something. Search lists sessions in this order.
+    public var lastActiveAt: Date?
+    /// The question its agent ended its last turn with, still unanswered, so it's there after a relaunch
+    /// too (D51).
+    public var openQuestion: String?
     /// When the idea was pinned to the Pinned board, which shows pins in this order. Nil when not pinned.
     public var pinnedAt: Date?
     /// Claude only: open this session from the phone through Remote Control. Nil follows the setting
@@ -59,10 +62,11 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     public var createdAt: Date
 
     public var isInPlace: Bool { inPlace == true }
+    public var lastUsed: Date { lastActiveAt ?? createdAt }
 
     public init(
         id: UUID = UUID(), title: String, task: String, agent: AgentKind, slug: String, copyPath: String,
-        branch: String? = nil, sessionID: String? = nil, result: String? = nil, createdAt: Date = .now
+        branch: String? = nil, sessionID: String? = nil, createdAt: Date = .now
     ) {
         self.id = id
         self.title = title
@@ -72,7 +76,6 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
         self.copyPath = copyPath
         self.branch = branch
         self.sessionID = sessionID
-        self.result = result
         self.createdAt = createdAt
     }
 }

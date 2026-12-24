@@ -33,10 +33,14 @@ public final class AgentTerminal {
     public var onSubmit: (() -> Void)?
     /// The user emptied the prompt line without sending it, with Control-C or Control-U.
     public var onClear: (() -> Void)?
+    /// The user typed, pasted, or pressed Return or Esc.
+    public var onInput: ((PromptEdit) -> Void)?
+    /// The agent sent a desktop notification (OSC 9), which is how Codex says it needs you.
+    public var onNotification: ((String) -> Void)?
     /// Something typed or pasted that hasn't been sent, which restarting the agent would lose.
     public private(set) var hasUnsentInput = false
     /// A link or a file's path was ⌘-clicked, as it's written in the terminal. Return true to handle it
-    /// (the app opens localhost links and files it can show beside the terminal).
+    /// (the app opens files; web links go to the browser).
     public var onOpenLink: ((String) -> Bool)?
     public var onExit: ((Int32?) -> Void)?
     /// The agent couldn't be started at all.
@@ -46,9 +50,13 @@ public final class AgentTerminal {
     public var onOutput: (() -> Void)? {
         didSet { backend.reportsOutput = onOutput != nil }
     }
-    public private(set) var isRunning = false
+    public private(set) var isRunning = false {
+        didSet { if isRunning != oldValue { keepAppAwake(isRunning) } }
+    }
 
     private var backend: any TerminalBackend
+    /// Held while the agent runs, so macOS never naps the app (D47).
+    private var activity: (any NSObjectProtocol)?
 
     public init(engine: TerminalEngine = .current) {
         self.engine = engine
@@ -102,17 +110,32 @@ public final class AgentTerminal {
         backend.stop()
     }
 
+    /// While its window is covered or hidden, macOS may nap the app: on a busy Mac it then gets almost
+    /// no processor time, stops reading its agents' output, and every agent freezes on its next line
+    /// until the Mac is quiet again, Remote Control included (24 Dec). The Mac itself may still sleep.
+    private func keepAppAwake(_ on: Bool) {
+        if on {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "A coding agent is running")
+        } else if let activity {
+            ProcessInfo.processInfo.endActivity(activity)
+            self.activity = nil
+        }
+    }
+
     // Called by the backends, on the main actor.
 
     func edited(_ edit: PromptEdit) {
-        hasUnsentInput = edit == .type
+        if edit != .cancel { hasUnsentInput = edit == .type || edit == .choose }
+        onInput?(edit)
         switch edit {
         case .submit: onSubmit?()
         case .clear: onClear?()
-        case .type: break
+        case .type, .choose, .cancel: break
         }
     }
     func output() { onOutput?() }
+    func notified(_ message: String) { onNotification?(message) }
     func openLink(_ link: String) -> Bool { onOpenLink?(link) ?? false }
 
     func exited(_ code: Int32?) {
@@ -142,8 +165,12 @@ protocol TerminalBackend: AnyObject {
 }
 
 /// What keys or a paste did to the agent's prompt line.
-enum PromptEdit: Sendable {
+public enum PromptEdit: Sendable {
     case submit, type, clear
+    /// A number on its own, which picks a choice when the agent is asking.
+    case choose
+    /// Esc, which leaves what was typed.
+    case cancel
 }
 
 extension Collection<UInt8> {
@@ -153,10 +180,14 @@ extension Collection<UInt8> {
         if containsReturn { return .submit }
         guard let first else { return nil }
         if count == 1, first == 0x03 || first == 0x15 { return .clear }
+        if count == 1, (0x31...0x39).contains(first) { return .choose }
         if first != 0x1B || starts(with: Self.pasteStart) { return .type }
+        // Alone, or as the kitty protocol writes it: CSI 27 u.
+        if count == 1 || elementsEqual(Self.kittyEscape) { return .cancel }
         return nil
     }
 
+    private static var kittyEscape: [UInt8] { [0x1B, 0x5B, 0x32, 0x37, 0x75] }  // ESC [ 2 7 u
     private static var pasteStart: [UInt8] { [0x1B, 0x5B, 0x32, 0x30, 0x30, 0x7E] }  // ESC [ 2 0 0 ~
 
     /// Return, as a plain CR or as the kitty keyboard protocol's `CSI 13 u` / `CSI 13 ; …`,
