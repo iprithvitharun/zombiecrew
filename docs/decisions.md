@@ -716,6 +716,7 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - A session idle for 3 hours stops its agent. Its tile says Asleep and what you last asked. A click or a key brings the conversation back. Settings has 1, 3 or 8 hours, or Never.
   - It stays awake if it's pinned, has a question, a draft, a server or anything else running, waits for a usage limit, or is the one you have open.
   - Sessions you haven't used for that long open asleep.
+  - A session that has a wake-up scheduled never sleeps, and starts when the app opens, on screen or not. Claude brings its wake-ups back with a conversation, but fires them only while it runs. The app saves until when each session has one, as soon as it's set, so a crash in the middle of a turn doesn't lose it. A self-paced `/loop` doesn't come back: Claude drops it when it stops.
   - What sessions left listening on a port shows on their tile, and all of it at the bottom of the sidebar with its memory, to open or stop. Servers of closed sessions are listed too.
 - **Why:** memory. A Claude session holds 130 to 370 MB for as long as it's open. One session's dev servers held 1.4 GB, 20 hours after anyone looked at them.
 - **How:** everything an agent starts inherits its session's ID in the environment, so `Servers` finds a server even after its agent has gone, and can't touch anything else on the Mac. A look takes about 10 ms. Stopping sends SIGTERM to the server and what only started it, then SIGKILL after 3 seconds.
@@ -741,3 +742,9 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Why:** 8 of Prithvi's 36 open conversations had been compacted five times or more, one 34 times. Each time Claude keeps a summary of about 2% of it.
 - **How:** Claude restarts with the note as its task, rather than `/clear`. That frees its memory, and it learns what this version of the app can do.
 - **Rejected:** letting the new conversation start on the next steps by itself. It says where things stand, and you say go.
+
+**D59 · A permission in plain words** (25 Dec 2026, extends D51)
+- **Decision:** a permission for a command shows Claude's own description of it: "Wants to write the guide and tidy test files". Without one, a short command shows as it is, and a long one says only which folder it runs in: "Wants to run a long command in site". The same words are on the tile, in the sidebar and in the notification.
+- **Why:** Prithvi got a notification that began `cd ~/Documents/…; python3 - <<'P' p='notes/…`. It came with a description, which the app ignored.
+- **What it costs:** the description is Claude's word for what the command does. So a notification still can't allow anything. It opens the session, where the whole command is.
+- **Rejected:** asking Claude for descriptions in its instructions. In a test it gave one for all five commands with or without that.

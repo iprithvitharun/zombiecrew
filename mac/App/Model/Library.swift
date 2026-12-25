@@ -1182,6 +1182,7 @@ final class Library {
                     guard let event = HookEvent.take(file) else { continue }
                     self?.sessions[event.ideaID]?.handle(event.kind)
                     if let count = event.leftRunning { self?.sessions[event.ideaID]?.leftRunning = count }
+                    if let schedule = event.schedule { self?.sessions[event.ideaID]?.scheduled(schedule) }
                     self?.noticeHelper(event)
                     self?.noticeHandover(event)
                     if let work = event.work { self?.noticeWork(work, in: event.ideaID) }
@@ -1385,11 +1386,12 @@ final class Library {
     // MARK: Helpers
 
     /// An idea with its live session's state folded in, for saving and for undo.
-    private func current(_ idea: Idea) -> Idea {
+    func current(_ idea: Idea) -> Idea {
         guard let session = sessions[idea.id] else { return idea }
         var idea = idea
         idea.sessionID = session.sessionID
         idea.openQuestion = session.openQuestion
+        idea.wakesUntil = session.wakesUntil
         return idea
     }
 

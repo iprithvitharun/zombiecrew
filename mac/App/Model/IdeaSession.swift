@@ -32,6 +32,10 @@ final class IdeaSession {
     @ObservationIgnored private var conversations: Set<String> = []
     /// What the agent left running at the end of its turn, which a restart would stop.
     @ObservationIgnored var leftRunning = 0
+    /// Until when something the agent scheduled can still wake it. Claude brings that back with the
+    /// conversation, but only fires it while it runs, so it's saved with the session (D56).
+    @ObservationIgnored private(set) var wakesUntil: Date?
+    var hasWakeUp: Bool { sessionID != nil && (wakesUntil ?? .distantPast) > .now }
     /// How often Claude has shortened this conversation to a summary. Each time it forgets more (D58).
     var compactions = 0
     /// The folders its agent has worked in since the app opened, while it has no project (D55).
@@ -73,6 +77,7 @@ final class IdeaSession {
         ideaID = idea.id
         agent = idea.agent
         sessionID = idea.sessionID
+        wakesUntil = idea.wakesUntil
         if let question = idea.openQuestion {
             turn = TurnState(.needsYou, detail: .asksInText(question))
             turnAcrossRestart = turn
@@ -95,7 +100,21 @@ final class IdeaSession {
 
     /// A restart would stop something it still has to do: a dev server, a scheduled wake-up, or a task it
     /// goes on with when a usage limit resets.
-    var wouldLoseWork: Bool { leftRunning > 0 || turn.isPausedByLimit }
+    var wouldLoseWork: Bool { hasSomethingGoing || turn.isPausedByLimit }
+
+    /// Something it started is running, or will wake it later.
+    var hasSomethingGoing: Bool { leftRunning > 0 || hasWakeUp }
+
+    func scheduled(_ schedule: HookEvent.Schedule) {
+        let until: Date? =
+            switch schedule {
+            case .adds(let until): max(until, wakesUntil ?? until)
+            case .all(let until): until
+            }
+        guard until != wakesUntil else { return }
+        wakesUntil = until
+        onSave()
+    }
 
     /// Whether a conversation of this run has an ID that begins like this.
     func hasConversation(_ prefix: String) -> Bool {
@@ -140,9 +159,11 @@ final class IdeaSession {
         terminal.type("\u{1B}[200~/cd \(folder)\u{1B}[201~\r")
     }
 
-    /// Starts another conversation in the same place, or goes back to an earlier one (D58).
-    func restart(in conversation: String?, then: @escaping () -> Void) {
+    /// Starts another conversation in the same place, or goes back to an earlier one and what it had
+    /// scheduled (D58).
+    func restart(in conversation: String?, wakesUntil: Date? = nil, then: @escaping () -> Void) {
         sessionID = conversation
+        self.wakesUntil = wakesUntil
         compactions = 0
         restart(then: then)
         turnAcrossRestart = nil

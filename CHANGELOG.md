@@ -14,6 +14,7 @@ Every release of ZombieCrew. The website's changelog and each GitHub release are
 
 - A session that has been idle for 3 hours sleeps, which frees its memory. Click it and the conversation carries on. Change the time in Settings, or pin a session to keep it awake.
 - While it sleeps, it can't be opened from your phone.
+- A session that has scheduled a wake-up stays awake, and starts again by itself when ZombieCrew reopens.
 
 ### Servers you forgot about
 
@@ -27,6 +28,10 @@ Every release of ZombieCrew. The website's changelog and each GitHub release are
 ### Fresh start
 
 - Long conversations lose detail every time Claude shortens them. **Fresh Start** saves a handover note and carries on in a new conversation, in the same session. It's offered once a conversation has been shortened three times. Undo takes you back.
+
+### Notifications you can read
+
+- When a session asks to run something, it says what that does, like "Wants to write the guide and tidy test files", instead of showing the code. Click it to see the whole command.
 
 ### Also
 

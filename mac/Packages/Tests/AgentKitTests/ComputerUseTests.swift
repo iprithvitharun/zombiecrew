@@ -90,6 +90,31 @@ struct ComputerUseTests {
         }
     }
 
+    @Test("The app knows until when a session can wake itself")
+    func schedule() throws {
+        func hear(_ event: String, _ payload: String) throws -> HookEvent.Schedule? {
+            let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(event).1.json")
+            try payload.write(to: file, atomically: true, encoding: .utf8)
+            return try #require(HookEvent.take(file)).schedule
+        }
+        let once = #"{"id":"a","schedule":"5 9 25 12 *","recurring":false,"next_fire_at":1798169700000}"#
+        let daily = #"{"id":"b","schedule":"17 23 * * *","recurring":true,"next_fire_at":1798222620000}"#
+        let loop = #"{"id":"c","recurring":false,"loop":true,"next_fire_at":1798169820000}"#
+        let time = Date(timeIntervalSince1970: 1_798_169_700)
+        #expect(try hear("stop", "{\"session_crons\":[\(once)]}") == .all(until: time))
+        #expect(try hear("stop", "{\"session_crons\":[]}") == .all(until: nil))
+        #expect(try hear("stop", "{\"session_crons\":[\(loop)]}") == .all(until: nil), "a loop doesn't come back with its conversation")
+        guard case .all(let until?) = try hear("stop", "{\"session_crons\":[\(once),\(daily)]}") else {
+            Issue.record("a repeating wake-up has an end")
+            return
+        }
+        #expect(abs(until.timeIntervalSinceNow - 30 * 24 * 3600) < 60, "Claude ends it after 30 days")
+        #expect(
+            try hear("tool", #"{"tool_name":"CronCreate","tool_response":{"id":"a","recurring":false,"nextFireAt":1798169700000}}"#)
+                == .adds(until: time))
+        #expect(try hear("tool", #"{"tool_name":"Bash","tool_response":{}}"#) == nil)
+    }
+
     @Test("The app knows what a session leaves running, and when a limit has paused it")
     func leftRunning() throws {
         func stop(_ payload: String) throws -> HookEvent? {

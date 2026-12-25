@@ -192,7 +192,15 @@ struct TurnStateTests {
     @Test(
         "What a permission is for",
         arguments: [
-            (#"{"tool_name":"Bash","tool_input":{"command":"npm run\n  build"}}"#, AgentRequest.Want.run("npm run build")),
+            (#"{"tool_name":"Bash","tool_input":{"command":"npm run  build"}}"#, AgentRequest.Want.run("npm run build")),
+            (#"{"tool_name":"Bash","tool_input":{"command":"cd ~/site && npm test"}}"#, .run("npm test")),
+            (
+                #"{"tool_name":"Bash","tool_input":{"command":"cd ~/site; python3 - <<'P'\nprint(1)\nP","description":"Write the\n guide"}}"#,
+                .perform("Write the guide")
+            ),
+            (#"{"tool_name":"Bash","tool_input":{"command":"cd ~/site; python3 - <<'P'\nprint(1)\nP"}}"#, .runLong(folder: "site")),
+            (#"{"tool_name":"Bash","tool_input":{"command":"make && make install","description":" "}}"#, .runLong(folder: nil)),
+            (#"{"tool_name":"Bash","tool_input":{}}"#, .use("Bash")),
             (#"{"tool_name":"Edit","tool_input":{"file_path":"/a/b/Table.tsx"}}"#, .edit("Table.tsx")),
             (#"{"tool_name":"WebFetch","tool_input":{"url":"https://example.com/a?b=c"}}"#, .visit("example.com")),
             (#"{"tool_name":"ExitPlanMode","tool_input":{"plan":"1. …"}}"#, .approvePlan),

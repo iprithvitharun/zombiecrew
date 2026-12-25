@@ -197,8 +197,9 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [x] Idle sessions sleep; servers are listed, with their memory, and can be stopped (D56)
 - [x] `crew helper`: a session that reports back and closes (D57)
 - [x] Fresh start from a handover note (D58)
-- [ ] Before release: remember which sessions have a wake-up scheduled across a relaunch, never put those to sleep, and start them when the app opens. `leftRunning` counts `session_crons`, but only in memory
-- [ ] A helper in its own copy with real Claude: tested with a stand-in, because Claude's trust question is the user's to answer
+- [x] Sessions with a wake-up scheduled stay awake, and start with the app after a relaunch (D56)
+- [x] Permissions say what a command does, not the command (D59)
+- [ ] A helper in its own copy with real Claude: tested with a stand-in. Prithvi's own app won't ask about trust, because the folder that holds the copies is trusted already
 - [ ] Live with it: are sessions filed right, and does Claude start helpers at the right moments?
 
 ## Checks before calling v1 done

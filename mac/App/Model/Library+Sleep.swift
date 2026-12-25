@@ -69,12 +69,18 @@ extension Library {
             if layout == .focus { wake(idea.id) }
         } else if !session.hasRun {
             if let sleepsAfter, layout != .focus, idea.pinnedAt == nil, session.openQuestion == nil,
-                idea.agent != .deepseek, idea.lastUsed.timeIntervalSinceNow < -sleepsAfter
+                !session.hasWakeUp, idea.agent != .deepseek, idea.lastUsed.timeIntervalSinceNow < -sleepsAfter
             {
                 session.startAsleep()
             }
             if !session.isAsleep { activate(idea) }
         }
+    }
+
+    /// What a session scheduled only wakes it while its agent runs, so those start with the app, on screen
+    /// or not.
+    private func startWhatHasAWakeUp() {
+        for idea in projects.flatMap(\.ideas) where sessions[idea.id]?.hasWakeUp == true { activate(idea) }
     }
 
     func wake(_ ideaID: UUID) {
@@ -87,6 +93,7 @@ extension Library {
 
     /// While the app is open: looks for servers, often while you're here, and puts idle sessions to sleep.
     func keepHouse() async {
+        startWhatHasAWakeUp()
         await search.loadPrompts()
         var looks = 0
         while !Task.isCancelled {

@@ -46,6 +46,8 @@ public struct HookEvent: Equatable, Sendable {
     /// How many things Claude leaves running or scheduled as its turn ends, such as a dev server. They'd
     /// stop with it. Nil when the event doesn't say.
     public let leftRunning: Int?
+    /// What it has scheduled to wake it, when the event says.
+    public let schedule: Schedule?
     /// The last thing the agent said, when its turn ends: a helper's answer (D57).
     public let reply: String?
     /// A file the agent changed, or the folder its command went to (D55).
@@ -63,9 +65,17 @@ public struct HookEvent: Equatable, Sendable {
         }
     }
 
+    /// Wake-ups, by when the last of them comes.
+    public enum Schedule: Equatable, Sendable {
+        /// It set another one.
+        case adds(until: Date)
+        /// All it has as its turn ends. Nil when that's none.
+        case all(until: Date?)
+    }
+
     public init(
         ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
-        leftRunning: Int? = nil, reply: String? = nil, work: Work? = nil, folder: String? = nil
+        leftRunning: Int? = nil, schedule: Schedule? = nil, reply: String? = nil, work: Work? = nil, folder: String? = nil
     ) {
         self.ideaID = ideaID
         self.kind = kind
@@ -73,6 +83,7 @@ public struct HookEvent: Equatable, Sendable {
         self.sessionID = sessionID
         self.transcriptPath = transcriptPath
         self.leftRunning = leftRunning
+        self.schedule = schedule
         self.reply = reply
         self.work = work
         self.folder = folder
@@ -144,7 +155,8 @@ public struct HookEvent: Equatable, Sendable {
                 ideaID: ideaID, kind: $0, prompt: prompt?.isEmpty == false ? prompt : nil,
                 sessionID: sessionID?.isEmpty == false ? sessionID : nil,
                 transcriptPath: transcript?.isEmpty == false ? transcript : nil,
-                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil, reply: reply,
+                leftRunning: fields[1] == "stop" ? leftRunning(payload) : nil,
+                schedule: schedule(fields[1], payload), reply: reply,
                 work: fields[1] == "tool" && payload["error"] == nil
                     ? work(tool: payload["tool_name"] as? String, input: payload["tool_input"] as? [String: Any]) : nil,
                 folder: payload["cwd"] as? String)
@@ -225,6 +237,28 @@ public struct HookEvent: Equatable, Sendable {
         let tasks = payload["background_tasks"] as? [[String: Any]] ?? []
         let wakeups = payload["session_crons"] as? [Any] ?? []
         return tasks.count { $0["status"] as? String == "running" } + wakeups.count
+    }
+
+    /// Claude ends a repeating wake-up 30 days after it was set.
+    private static let longestSchedule: TimeInterval = 30 * 24 * 3600
+
+    private static func schedule(_ event: Substring, _ payload: [String: Any]) -> HookEvent.Schedule? {
+        func end(_ wakeup: [String: Any], at key: String) -> Date {
+            guard wakeup["recurring"] as? Bool != true, let time = wakeup[key] as? Double else {
+                return .now.addingTimeInterval(longestSchedule)
+            }
+            return Date(timeIntervalSince1970: time / 1000)
+        }
+        switch (event, payload["tool_name"] as? String) {
+        case ("stop", _):
+            // Claude doesn't bring a self-paced loop back with its conversation.
+            let wakeups = (payload["session_crons"] as? [[String: Any]] ?? []).filter { $0["loop"] as? Bool != true }
+            return .all(until: wakeups.map { end($0, at: "next_fire_at") }.max())
+        // Remembered at once: the turn that set it can go on for hours.
+        case ("tool", "CronCreate"):
+            return (payload["tool_response"] as? [String: Any]).map { .adds(until: end($0, at: "nextFireAt")) }
+        default: return nil
+        }
     }
 
     /// "You've hit your 5-hour limit · resets 7pm (Asia/Calcutta) · out of usage credits" → "5-hour

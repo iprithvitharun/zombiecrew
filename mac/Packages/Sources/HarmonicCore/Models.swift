@@ -49,6 +49,8 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     /// The question its agent ended its last turn with, still unanswered, so it's there after a relaunch
     /// too (D51).
     public var openQuestion: String?
+    /// Until when something its agent scheduled can still wake it (D56).
+    public var wakesUntil: Date?
     /// When the idea was pinned to the Pinned board, which shows pins in this order. Nil when not pinned.
     public var pinnedAt: Date?
     /// Claude only: open this session from the phone through Remote Control. Nil follows the setting

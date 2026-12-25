@@ -1,9 +1,14 @@
 import Foundation
+import HarmonicCore
 
 /// Something an agent can't go on without: a permission, or an answer to its question (D48, D51).
 public struct AgentRequest: Equatable, Sendable {
     public enum Want: Equatable, Sendable {
+        /// What a command does, in the agent's own words: "Write the guide and tidy test files".
+        case perform(String)
         case run(String)
+        /// A command too long to read at a glance, and the folder it runs in.
+        case runLong(folder: String?)
         case edit(String)
         case read(String)
         case visit(String)
@@ -43,7 +48,7 @@ public struct AgentRequest: Equatable, Sendable {
             switch tool {
             case "AskUserQuestion": .answer((questions?.first?["question"] as? String).map(Self.oneLine) ?? "")
             case "ExitPlanMode": .approvePlan
-            case "Bash": value("command").map(Want.run) ?? .use(tool)
+            case "Bash": value("description").map(Want.perform) ?? (input["command"] as? String).map(Self.command) ?? .use(tool)
             case "Edit", "Write", "MultiEdit", "NotebookEdit": file.map(Want.edit) ?? .use(tool)
             case "Read", "Glob", "Grep": file.map(Want.read) ?? .use(tool)
             case "WebFetch": value("url").map { .visit(URL(string: $0)?.host() ?? $0) } ?? .use(tool)
@@ -59,7 +64,7 @@ public struct AgentRequest: Equatable, Sendable {
             message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : nil
         }
         if let command = rest("Approval requested: ") {
-            self.init(.run(command))
+            self.init(Self.command(command))
         } else if let file = rest("Codex wants to edit ") {
             self.init(.edit(file))
         } else if let server = rest("Approval requested by ") {
@@ -90,6 +95,14 @@ public struct AgentRequest: Equatable, Sendable {
     private static func toolName(_ tool: String) -> String {
         let parts = tool.components(separatedBy: "__")
         return parts.count > 2 && parts[0] == "mcp" ? parts[1] : tool
+    }
+
+    /// A short command says it best itself. A script, or several commands in a row, doesn't.
+    private static func command(_ text: String) -> Want {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let folder = WorkFolder.destination(of: text).map { URL(filePath: $0).lastPathComponent }
+        let rest = folder == nil ? text : text.replacing(#/^cd\s+\S+\s*(&&|;)\s*/#, with: "")
+        return rest.count <= 48 && !rest.contains(#/[\n;]|&&/#) && !rest.isEmpty ? .run(oneLine(rest)) : .runLong(folder: folder)
     }
 
     private static func oneLine(_ text: String) -> String {

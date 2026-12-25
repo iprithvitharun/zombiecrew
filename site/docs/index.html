@@ -107,7 +107,7 @@
       <ul>
         <li><strong>Working:</strong> a soft light runs round the tile's edge.</li>
         <li><strong>Needs you:</strong> the edge turns orange when the agent can't go on without you: it wants to run a command, or it ended with a question. The header says what it wants, and it stays orange until you answer. If a question needs no answer, choose <strong>No Answer Needed</strong> from the session's menu. What needs you is also listed at the bottom of the sidebar.</li>
-        <li>In another app, a notification tells you when a session needs you. Answer a question right there, or click it to open the session.</li>
+        <li>In another app, a notification tells you when a session needs you, and what it wants to do in plain words. Answer a question right there, or click it to open the session.</li>
         <li><strong>Using the computer:</strong> Claude lets one session at a time do that. When another needs it, ZombieCrew restarts the one that has it, if it has finished, and its conversation stays. If it's still working, the other waits. If a restart would stop something, like a dev server, ZombieCrew asks you.</li>
         <li><strong>Done:</strong> a green dot, until you look at it. If the agent offered to do more, like "Want me to commit it?", the header shows the offer.</li>
         <li><kbd>⌘J</kbd> jumps to the next session that needs you. <kbd>⇧⌘]</kbd> and <kbd>⇧⌘[</kbd> step through sessions, and <kbd>⌘1</kbd> to <kbd>⌘9</kbd> pick one.</li>
@@ -139,6 +139,7 @@
       <ul>
         <li>Change the time in Settings, or choose <strong>Put Idle Sessions to Sleep</strong> from the Session menu to do it now.</li>
         <li>A session stays awake while it's pinned, has a question or a draft, or has something running.</li>
+        <li>A session that has scheduled a wake-up stays awake too, and starts again by itself when ZombieCrew reopens. The exception is a <code>/loop</code> that picks its own times: start that again yourself.</li>
         <li>A sleeping session can't be opened from your phone. Pin the ones you want there.</li>
       </ul>
       <p>Servers your sessions started are listed at the bottom of the sidebar, with the memory they use, even after their session is closed. Open one in your browser, or stop it. A session with a server also shows its port in its header.</p>

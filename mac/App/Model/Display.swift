@@ -62,7 +62,10 @@ extension IdeaSession {
 extension AgentRequest {
     var words: String {
         switch want {
+        case .perform(let work): String(localized: "Wants to \(Self.midSentence(work))")
         case .run(let command): String(localized: "Wants to run \(command)")
+        case .runLong(let folder?): String(localized: "Wants to run a long command in \(folder)")
+        case .runLong(nil): String(localized: "Wants to run a long command")
         case .edit(let file): String(localized: "Wants to edit \(file)")
         case .read(let file): String(localized: "Wants to read \(file)")
         case .visit(let site): String(localized: "Wants to open \(site)")
@@ -71,6 +74,13 @@ extension AgentRequest {
         case .answer(let question): question.isEmpty ? String(localized: "Asks you something") : question
         case .message(let message): Self.withoutName(message)
         }
+    }
+
+    /// "Write the guide." → "write the guide", but "PDF…" and "iOS…" stay as they are.
+    private static func midSentence(_ text: String) -> String {
+        let text = text.hasSuffix(".") ? String(text.dropLast()) : text
+        guard text.dropFirst().first?.isUppercase != true else { return text }
+        return text.prefix(1).lowercased() + text.dropFirst()
     }
 
     /// "Claude needs your permission" → "Needs your permission": it's always about this session.

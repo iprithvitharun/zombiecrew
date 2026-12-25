@@ -27,12 +27,12 @@ extension Library {
 
     func startFresh(_ idea: Idea) {
         guard canStartFresh(idea), let session = sessions[idea.id] else { return }
-        guard session.leftRunning > 0 else { return writeNote(idea.id) }
+        guard session.hasSomethingGoing else { return writeNote(idea.id) }
         // What it started stops with it, so you decide.
         notice = Notice(
             message: String(
                 localized:
-                    "“\(idea.title)” has a server or task running, which stops. The new conversation can start it again from the note."
+                    "“\(idea.title)” has a server, task or wake-up going, which stops. The new conversation can start it again from the note."
             ),
             choice: (String(localized: "Fresh Start"), { [weak self] in self?.writeNote(idea.id) }))
     }
@@ -93,12 +93,13 @@ extension Library {
     private func takeOver(_ ideaID: UUID, from note: URL) {
         guard let idea = idea(ideaID), let session = sessions[ideaID], session.hasFinished, let old = session.sessionID else { return }
         let opening = Handover.opening(note: note, transcript: transcripts[ideaID]?.file)
+        let before = current(idea)
         updateIdea(ideaID) { $0.task = opening }
         session.restart(in: nil) { [weak self] in self?.launch(ideaID, resume: false, name: idea.title) }
         offerUndo(
             String(localized: "“\(idea.title)” carries on in a new conversation, from its handover note"),
             named: String(localized: "Fresh Start")
-        ) { [weak self] in self?.goBack(to: old, as: idea) }
+        ) { [weak self] in self?.goBack(to: old, as: before) }
     }
 
     /// Undo: the old conversation, as it was. The note stays where it is.
@@ -109,7 +110,7 @@ extension Library {
             $0.title = before.title
             $0.isNamedByUser = before.isNamedByUser
         }
-        session.restart(in: conversation) { [weak self] in self?.launch(before.id, resume: true) }
+        session.restart(in: conversation, wakesUntil: before.wakesUntil) { [weak self] in self?.launch(before.id, resume: true) }
     }
 
     private func say(_ message: String, about ideaID: UUID) {
