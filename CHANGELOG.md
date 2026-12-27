@@ -2,7 +2,7 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
-## Unreleased
+## 0.3.0 · 27 Dec 2026
 
 ### Sessions file themselves
 
