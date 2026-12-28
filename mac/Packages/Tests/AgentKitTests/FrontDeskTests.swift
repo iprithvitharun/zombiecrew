@@ -70,6 +70,7 @@ struct FrontDeskTests {
         let desk = command(idea)
         #expect(desk.contains("crew tell") && desk.contains("crew waiting"))
         #expect(!desk.contains("crew helper"), "it hands work out, but doesn't wait for it")
+        #expect(desk.contains("crew approve") && desk.contains("crew job set") && desk.contains("crew remind"))
     }
 
     @Test("The end of a conversation is the user's last words and Claude's, not its agents' or its own news")

@@ -132,7 +132,8 @@ public struct HookEvent: Equatable, Sendable {
         let prompt: String? =
             switch fields[1] {
             // A skill or custom command (`/review`) runs a turn like any prompt, but isn't a name.
-            case "prompt": isOwnNews(payload) ? nil : (payload["prompt"] as? String).flatMap { slashCommand($0) == nil ? $0 : nil }
+            case "prompt": isOwnNews(payload) ? nil
+                : (payload["prompt"] as? String).map(withoutPasteTags).flatMap { slashCommand($0) == nil ? $0 : nil }
             case "codex": (payload["input-messages"] as? [String])?.first
             default: nil
             }
@@ -198,6 +199,12 @@ public struct HookEvent: Equatable, Sendable {
     private static func stopped(_ payload: [String: Any]) -> Kind {
         let question = (payload["last_assistant_message"] as? String).flatMap(ClosingQuestion.init(in:))
         return runningAgents(payload).map { .waitingForAgents($0, asking: question) } ?? .done(asking: question)
+    }
+
+    /// Claude puts a longer paste between tags. What was pasted is still what was said.
+    static func withoutPasteTags(_ prompt: String) -> String {
+        guard prompt.contains("<pasted_content ") else { return prompt }
+        return prompt.replacing(/\s*<\/?pasted_content id="\w+">\s*/, with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Claude is also prompted by its own news: a background command ended, or one of its agents reports
@@ -298,10 +305,20 @@ public enum Helper {
     public static func installClaudeSettings(
         paths: AppPaths, claudeVersion: String?, holdSpaceToTalk: Bool = true
     ) throws {
-        try claudeSettings(
-            helper: paths.helper.path, reportsEveryEnding: reportsEveryEnding(claudeVersion),
-            holdSpaceToTalk: holdSpaceToTalk
-        ).write(to: paths.claudeSettings, options: .atomic)
+        for (file, role) in [(paths.claudeSettings, Role.usual), (paths.deskSettings, .frontDesk), (paths.roundSettings, .round)] {
+            try claudeSettings(
+                helper: paths.helper.path, reportsEveryEnding: reportsEveryEnding(claudeVersion),
+                holdSpaceToTalk: holdSpaceToTalk, for: role
+            ).write(to: file, options: .atomic)
+        }
+    }
+
+    /// Whose settings they are.
+    enum Role {
+        case usual
+        case frontDesk
+        /// A job's round, or one of its helpers.
+        case round
     }
 
     /// Whether this Claude Code knows the `Interrupt` hook, new in 2.1.335. An older one opens every
@@ -327,9 +344,10 @@ public enum Helper {
 
     /// Hooks add to the user's own Claude hooks; `--settings` merges rather than replaces. Listing
     /// sessions and projects only reads, so Claude may run those without asking (D31). `voice` is
-    /// Claude's own dictation: hold Space in its prompt and talk (D50).
+    /// Claude's own dictation: hold Space in its prompt and talk (D50). A job's rounds ask the app before each
+    /// tool that isn't known to be harmless, and no answer is a no (D63).
     static func claudeSettings(
-        helper: String, reportsEveryEnding: Bool = true, holdSpaceToTalk: Bool = true
+        helper: String, reportsEveryEnding: Bool = true, holdSpaceToTalk: Bool = true, for role: Role = .usual
     ) throws -> Data {
         var events = [
             "SessionStart": "session", "UserPromptSubmit": "prompt", "PostToolUse": "tool",
@@ -351,11 +369,33 @@ public enum Helper {
             ]
             hooks[event]?.append(["matcher": "mcp__computer-use__.*", "hooks": [hook]])
         }
-        let reading = [
-            "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)", "Bash(crew waiting)", "Bash(crew closed)",
+        var allowed = [
+            "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)", "Bash(crew waiting)", "Bash(crew closed)", "Bash(crew jobs)",
             "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
         ]
-        var settings: [String: Any] = ["hooks": hooks, "permissions": ["allow": reading]]
+        var permissions: [String: Any] = [:]
+        let desk = "/\(AppPaths.frontDesk.path)/**"
+        switch role {
+        case .usual: break
+        case .frontDesk:
+            allowed += ["Bash(crew *)", "PushNotification", "Read(\(desk))", "Edit(/\(AppPaths.frontDesk.path)/\(AppPaths.notesName))"]
+            // The app keeps its times. What Claude would hold is lost when the conversation starts again, and
+            // would come back sounding like the user.
+            permissions["deny"] = ["CronCreate", "ScheduleWakeup", "Edit(/\(AppPaths.directions.path))"]
+        case .round:
+            hooks["PreToolUse"] = [[
+                "matcher": RoundGuard.matcher,
+                "hooks": [["type": "command", "command": "\(helper.shellQuoted) guard || exit 2", "timeout": 60] as [String: Any]],
+            ]]
+            // Nobody is there to allow these: its notes, its helpers, which are locked too, and how a round ends.
+            allowed += [
+                "Bash(crew ready)", "Bash(crew finished *)", "Bash(crew helper *)", "Bash(crew close *)", "Read(\(desk))", "Edit(\(desk))",
+            ]
+        }
+        permissions["allow"] = allowed
+        var settings: [String: Any] = ["hooks": hooks, "permissions": permissions]
+        // What's given here comes before a project's own settings, so none of those can switch the lock off.
+        if case .round = role { settings["disableAllHooks"] = false }
         // Left out when it's off here, so a `/voice` the user turned on themselves still counts.
         if holdSpaceToTalk { settings["voice"] = ["enabled": true, "mode": "hold"] as [String: Any] }
         return try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
@@ -390,9 +430,10 @@ public enum Helper {
           id="$(date +%s)-$$-$RANDOM$RANDOM"
           request="$HARMONIC_REQUESTS/$HARMONIC_IDEA_ID.$id.request"
           printf '%s\0' "$PWD" "$@" > "$HARMONIC_REQUESTS/.$id" || exit 1
-          if [ "$(wc -c < "$HARMONIC_REQUESTS/.$id")" -gt \#(ControlRequest.maxBytes) ]; then
+          [ "$1" = guard ] && limit=\#(ControlRequest.maxPayload) || limit=\#(ControlRequest.maxBytes)
+          if [ "$(wc -c < "$HARMONIC_REQUESTS/.$id")" -gt $limit ]; then
             rm -f "$HARMONIC_REQUESTS/.$id"
-            echo "crew: that's too long; keep it under \#(ControlRequest.maxBytes / 1024) KB" >&2; exit 2
+            echo "crew: that's too long; keep it under $((limit / 1024)) KB" >&2; exit 2
           fi
           mv "$HARMONIC_REQUESTS/.$id" "$request" || exit 1
           reply="$HARMONIC_REPLIES/$id"
@@ -445,14 +486,14 @@ public enum Helper {
         }
 
         # A task given as `-` is read from standard input, so it needs no quoting.
-        if [ "$1" = new ] || [ "$1" = helper ] || [ "$1" = tell ]; then
+        case "$1" in new|helper|tell|approve|finished|job|remind)
           words=()
           for word in "$@"; do
             [ "$word" = - ] && word="$(cat)"
             words+=("$word")
           done
-          set -- "${words[@]}"
-        fi
+          set -- "${words[@]}" ;;
+        esac
 
         case "$1" in
           show)
@@ -462,13 +503,17 @@ public enum Helper {
             post "$2" ;;
           computer)
             computer "$2" ;;
+          guard)
+            # Runs before a job's round uses a tool. Whatever goes wrong here counts as a no.
+            answer="$(control guard "$(cat)" 2>&1)" && exit 0
+            printf '%s\n' "${answer:-The app did not answer, so this has to wait.}" >&2; exit 2 ;;
           codex-notify)
             json="${@: -1}"
             printf '%s' "$json" | post codex
             [ $# -gt 2 ] && "${@:2:$#-2}" "$json" >/dev/null 2>&1 & ;;
-          sessions|projects|waiting|closed|read|wake|reopen|tell|new|close|pin|unpin|remote-control|add-project)
+          sessions|projects|waiting|closed|jobs|read|wake|reopen|tell|approve|new|job|remind|ready|finished|close|pin|unpin|remote-control|add-project)
             control "$@" ;;
-          helper|hear)
+          helper|hear|notify)
             await "$@" ;;
           help|-h|--help)
             usage ;;

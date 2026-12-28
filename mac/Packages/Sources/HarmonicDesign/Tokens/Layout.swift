@@ -42,6 +42,8 @@ public enum Shapes {
 /// Fixed sizes of Harmonic's parts. See design-system.md › Space › Fixed metrics.
 public enum Metrics {
     public static let sidebarWidth: (ideal: CGFloat, min: CGFloat, max: CGFloat) = (236, 200, 320)
+    /// The panel beside the front desk (D62).
+    public static let inspectorWidth: (ideal: CGFloat, min: CGFloat, max: CGFloat) = (300, 260, 420)
     /// A grid tile never gets shorter than this; past it, the grid scrolls. It leaves the terminal
     /// about 20 lines: an agent's own input box and status line take about 8, and a terminal much
     /// shorter than its live area can't redraw cleanly (17 Dec: at 240, eight tiles got 11 lines).

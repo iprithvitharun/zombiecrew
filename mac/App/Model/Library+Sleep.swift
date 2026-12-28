@@ -53,9 +53,10 @@ extension Library {
             if NSApp.isActive, selectedIdea?.id == ideaID { continue }
             if idleSince(ideaID).timeIntervalSinceNow < -sleepsAfter { sessions[ideaID]?.sleep() }
         }
+        sleepWaitingRounds()
     }
 
-    private func idleSince(_ ideaID: UUID) -> Date {
+    func idleSince(_ ideaID: UUID) -> Date {
         max(idea(ideaID)?.lastUsed ?? .now, sessions[ideaID]?.lastTouched ?? .distantPast)
     }
 
@@ -87,6 +88,7 @@ extension Library {
 
     /// While the app is open: looks for servers, often while you're here, and puts idle sessions to sleep.
     func keepHouse() async {
+        resumeRounds()
         await startWhatShouldBeAwake()
         await search.loadPrompts()
         var looks = 0
@@ -94,6 +96,9 @@ extension Library {
             if NSApp.isActive || looks % 5 == 0 { await lookForServers() }
             looks += 1
             closeFinishedHelpers()
+            settleRounds()
+            runDueJobs()
+            freshenFrontDesk()
             sleepWhatIsIdle()
             for idea in projects.flatMap(\.ideas) { passOn(idea.id) }
             try? await Task.sleep(for: .seconds(min(60, max(2, (sleepsAfter ?? 3600) / 4))))

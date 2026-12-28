@@ -138,6 +138,12 @@ private struct TileHeader: View {
             }
             Spacer(minLength: Spacing.s)
             ServersButton(ideaID: idea.id)
+            if library.isLocked(idea) {
+                Image(systemName: "lock")
+                    .foregroundStyle(.secondary)
+                    .help("It can't send, post or push anything until you say yes")
+                    .accessibilityLabel("Can't send anything until you say yes")
+            }
             if idea.agent == .claude, library.usesRemoteControl(idea) || session.runningRemoteControl == true {
                 RemoteControlButton(idea: idea, session: session)
             }

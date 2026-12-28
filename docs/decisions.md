@@ -769,3 +769,31 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **How:** a file holds the app's process ID while it runs, and quitting removes it. A small script outside the app looks every 5 seconds whether that process is there, and opens the app if it isn't but the file is.
 - **What it doesn't cover:** a restart of the Mac.
 - **Rejected:** a launch agent. It would show up in Login Items and need its own approval and removal.
+
+**D62 · Directions and jobs** (28 Dec 2026, extends D60)
+- **Decision:**
+  - Beside the front desk there's one box for directions: what you want done without asking each time, in your own words. When you save it, the front desk makes a job of each thing in it. You can also just ask it for something regular.
+  - Every job is in a list, with its times, what it's doing or has for you, and a menu to run, pause or remove it.
+  - The app keeps the times, not the conversation. One that passed while the Mac slept is made up for once.
+  - Each time a job runs is a round: a new session, listed under Front Desk, which reads the job's notes and your directions, works, saves its notes and closes. It either brings you a report or says that nothing needs you.
+  - There's one round of a job at a time. While a report waits for you there's no next one, so nothing piles up. Two rounds at most work at once.
+  - A report comes through the front desk, on the phone too. Your answer goes back to the round that wrote it.
+- **Why:** answering is quick, but someone has to notice there's something to answer. Prithvi asked for a front desk that looks for work, gets it ready and waits for a yes, for any team and any kind of work.
+- **How:** `Job` and its schedule are in `library.json`. `crew job`, `crew jobs` and `crew remind` are the front desk's, `crew ready` and `crew finished` a round's. A round's last message is its report, so nothing is written twice. A job's folder is `~/ZombieCrew/Front Desk/<job>`, with its `Notes.md`.
+- **Reaching the phone:** Claude holds a notification back for a minute after anything was typed in its session, and for as long as its terminal has the keyboard. What the app types counts too (tested 28 Dec). So the front desk runs `crew notify` first, which waits for that, and stays quiet if you're there.
+- **What it costs:** every round uses your limit, whether or not it finds something. The app has to be open, and the Mac awake.
+- **Rejected:** Claude's own scheduled tasks: they're gone after a quit and a cleared conversation (tested 28 Dec). One long session per job: it fills up, and keeps its memory all day. Ready-made jobs for Slack, GitHub and so on: everyone's work is different, and a sentence does it.
+
+**D63 · Nothing goes out without a yes** (28 Dec 2026)
+- **Decision:** a round can read anything and prepare anything on the Mac. Sending, posting, pushing, publishing, and clicking or typing in the browser wait for your yes. The app holds the lock, not the instructions.
+  - A yes counts when you say it to the front desk, which passes it on with `crew approve`, or type it in the round yourself. It holds for that turn only.
+  - A helper of a round has the same lock. A lock on the tile shows it.
+  - The front desk can only look until you speak: news from the app or from a session never lets it say yes, pass something on or start anything.
+- **How:** a round starts with a settings file whose `PreToolUse` hook asks the app about every tool that isn't known to only read. `RoundGuard` answers, and no answer counts as a no. Who's speaking comes from the words the app puts before its own messages (`AgentLauncher.Voice`).
+- **What it doesn't cover:** a script can reach the network in ways its command doesn't show. The round is told the rule, and Claude's own permissions still apply. Links it opens are requests too.
+- **Rejected:** instructions alone. Claude's sandbox, for now: it would hold scripts too, but it breaks many build and test tools.
+
+**D64 · The front desk starts afresh every day** (28 Dec 2026)
+- **Decision:** once a day, when it has been quiet for 3 hours and nothing waits, the front desk begins a new conversation. What it knows is in the app, your directions and its `Notes.md`.
+- **Why:** a conversation that goes on for weeks gets summed up again and again, and forgets (D58).
+- **How:** the app types `/clear`, which keeps its place on the phone (tested 28 Dec).

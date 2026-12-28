@@ -100,7 +100,8 @@ public enum ClaudeTranscript {
         let said = lastRecord(in: data, within: range, marker: #""assistant""#) { text($0, from: "assistant") }
         let asked = lastRecord(in: data, within: range, marker: #""user""#) { record in
             // Commands, their output and other news come in tags.
-            text(record, from: "user").flatMap { $0.hasPrefix("<") || $0.hasPrefix("[Request interrupted") ? nil : $0 }
+            text(record, from: "user").map(HookEvent.withoutPasteTags)
+                .flatMap { $0.hasPrefix("<") || $0.hasPrefix("[Request interrupted") ? nil : $0 }
         }
         return (asked, said)
     }

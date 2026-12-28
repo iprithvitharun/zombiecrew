@@ -70,11 +70,18 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     public var isPlacedByUser: Bool?
     /// The one session that keeps track of the others and passes on what the user says (D60).
     public var isFrontDesk: Bool?
-    /// What the front desk has for it, until it can take it.
+    /// What waits to be typed into it, word for word, until it can take it.
     public var messages: [String]?
+    /// The job this session does a round of, or helps with. It can't send, post or push anything before the
+    /// user has said yes (D63).
+    public var jobID: UUID?
     public var createdAt: Date
 
     public var isInPlace: Bool { inPlace == true }
+    /// A round of a job, which is listed under the front desk. Its helpers are listed where they work.
+    public var isRound: Bool { jobID != nil && helperOf == nil }
+    /// The front desk itself, or a round of one of its jobs: not one of the user's own sessions.
+    public var isFrontDesks: Bool { isFrontDesk == true || isRound }
     public var lastUsed: Date { lastActiveAt ?? createdAt }
 
     public init(

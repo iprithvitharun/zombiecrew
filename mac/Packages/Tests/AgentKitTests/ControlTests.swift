@@ -131,6 +131,10 @@ struct ControlTests {
 
         let tooBig = try #require(ControlRequest.take(big))
         #expect(tooBig.callerID == idea && tooBig.problem?.contains("too long") == true)
+        // What a tool is about to do comes with the whole file it writes.
+        let payload = String(repeating: "x", count: ControlRequest.maxBytes * 2)
+        try Data("/tmp\0guard\0\(payload)\0".utf8).write(to: big)
+        #expect(ControlRequest.take(big)?.arguments == ["guard", payload])
         let tooMany = try #require(ControlRequest.take(wordy))
         #expect(tooMany.problem?.contains("words") == true && tooMany.arguments.isEmpty)
     }

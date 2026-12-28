@@ -1,0 +1,178 @@
+import HarmonicCore
+import HarmonicDesign
+import SwiftUI
+
+/// Beside the front desk: what you want done, in your own words, and the jobs made from it (D62).
+struct JobsPanel: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.xl) {
+                DirectionsBox()
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    Text("Jobs").textStyle(.heading)
+                    if library.jobs.isEmpty {
+                        Text("None yet. The front desk makes them from your directions, or when you ask for something regular.")
+                            .textStyle(.detail)
+                    }
+                    ForEach(library.jobs) { JobCard(job: $0) }
+                }
+            }
+            .padding(Spacing.m)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+/// The user's directions. Saving them has the front desk go over its jobs, so it isn't done while they type.
+private struct DirectionsBox: View {
+    @Environment(Library.self) private var library
+    /// What's typed and not saved yet, kept if you go elsewhere or quit.
+    @AppStorage(SettingsKey.directionsDraft) private var draft: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(spacing: Spacing.s) {
+                Text("Directions").textStyle(.heading)
+                Spacer(minLength: 0)
+                if draft != nil {
+                    Button("Revert") { draft = nil }
+                    Button("Save") {
+                        library.saveDirections(draft ?? "")
+                        draft = nil
+                    }
+                    .keyboardShortcut("s")
+                    .buttonStyle(.borderedProminent)
+                } else if library.isReadingDirections {
+                    Text("The front desk is reading them").textStyle(.detail)
+                }
+            }
+            .controlSize(.small)
+            .frame(minHeight: Metrics.chipHeight)
+            Text("What you want done without asking each time. It looks things up and gets them ready. Nothing is sent until you say yes.")
+                .textStyle(.detail)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: Binding(get: { draft ?? library.directions }, set: { draft = $0 == library.directions ? nil : $0 }))
+                .font(TextStyle.body.font)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 180, maxHeight: 320)
+                .overlay(alignment: .topLeading) {
+                    if (draft ?? library.directions).isEmpty {
+                        Text(Self.example)
+                            .foregroundStyle(.tertiary)
+                            // Where the editor puts its own first line.
+                            .padding(.leading, 5)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(Spacing.s)
+                .background(.quinary, in: Shapes.small)
+                .accessibilityLabel("Directions")
+        }
+    }
+
+    private static let example = String(localized: """
+        For example:
+
+        Support inbox: weekdays at 9:00 and 15:00.
+        Find questions nobody has answered, and draft the replies.
+
+        Code reviews: weekdays at 10:00.
+        Check my pull requests for comments. Fix the clear ones.
+
+        Always: three things at most, and keep drafts short.
+        """)
+}
+
+/// One job: when it runs, and what it's doing or has for you.
+private struct JobCard: View {
+    @Environment(Library.self) private var library
+    let job: Job
+
+    var body: some View {
+        let round = library.openRound(of: job)
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.s) {
+                Text(job.name).textStyle(.bodyStrong).lineLimit(1)
+                Spacer(minLength: Spacing.s)
+                Menu {
+                    if job.isReminder != true {
+                        Button("Run Now") { run() }.disabled(round != nil)
+                    }
+                    if job.schedule != nil {
+                        Button(job.isPaused == true ? "Resume" : "Pause") { library.setPaused(job.isPaused != true, job.id) }
+                    }
+                    if FileManager.default.fileExists(atPath: notes.path) {
+                        Button("Open Its Notes") { NSWorkspace.shared.open(notes) }
+                    }
+                    Divider()
+                    Button("Remove") { library.removeJob(job.id) }
+                } label: {
+                    Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Run it now, pause it, open its notes, or remove it")
+            }
+            Text(times).textStyle(.detail).fixedSize(horizontal: false, vertical: true)
+            if let round, let session = library.sessions[round.id] {
+                Button { library.open(round) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                        StatusDot(session.status.display)
+                        Text(session.note ?? String(localized: "Open"))
+                            .font(TextStyle.detail.font)
+                            .foregroundStyle(session.status == .needsYou || session.status == .failed ? session.status.display.color : .secondary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("Open its session")
+            } else if let result = job.result {
+                Text("Last time: \(result)").textStyle(.detail).lineLimit(3).help(result)
+            }
+        }
+        .padding(Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quinary, in: Shapes.small)
+        .opacity(job.isPaused == true ? 0.6 : 1)
+        .help(job.task)
+    }
+
+    private var notes: URL { AppPaths.folder(ofJob: job.name).appending(path: AppPaths.notesName) }
+
+    private func run() {
+        do {
+            try library.startRound(of: job.id)
+        } catch {
+            library.notice = Notice(message: error.message)
+        }
+    }
+
+    /// "Weekdays at 10:00 and 14:00. Next today at 14:00."
+    private var times: String {
+        guard let schedule = job.schedule else { return String(localized: "Only when you ask") }
+        let words = schedule.words(
+            time: { $0.formatted(date: .omitted, time: .shortened) },
+            day: { $0.formatted(.dateTime.weekday().day().month()) })
+        let when = words.prefix(1).uppercased() + words.dropFirst()
+        if job.isPaused == true { return String(localized: "\(when). Paused.") }
+        guard case .weekly = schedule, let next = job.nextRun else { return when }
+        return String(localized: "\(when). Next \(Self.soon.string(from: next)).")
+    }
+
+    /// "today at 14:00", "tomorrow at 10:00", "4 Jan 2027 at 10:00".
+    private static let soon: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        formatter.formattingContext = .middleOfSentence
+        return formatter
+    }()
+}

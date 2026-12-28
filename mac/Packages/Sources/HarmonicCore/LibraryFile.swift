@@ -11,15 +11,20 @@ public struct LibraryFile: Codable, Equatable, Sendable {
     /// Sessions closed recently, newest first, so they can be reopened (D39). Files written before
     /// D39 don't have it; they read as none, and older versions ignore it.
     public var closed: [ClosedIdea]
+    /// What the user wants done, in their own words, and the jobs made from it (D62).
+    public var directions: String
+    public var jobs: [Job]
 
-    public init(projects: [Project] = [], closed: [ClosedIdea] = []) {
+    public init(projects: [Project] = [], closed: [ClosedIdea] = [], directions: String = "", jobs: [Job] = []) {
         self.schemaVersion = Self.currentSchemaVersion
         self.projects = projects
         self.closed = closed
+        self.directions = directions
+        self.jobs = jobs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, projects, closed
+        case schemaVersion, projects, closed, directions, jobs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -27,6 +32,8 @@ public struct LibraryFile: Codable, Equatable, Sendable {
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         projects = try container.decode([Project].self, forKey: .projects)
         closed = try container.decodeIfPresent([ClosedIdea].self, forKey: .closed) ?? []
+        directions = try container.decodeIfPresent(String.self, forKey: .directions) ?? ""
+        jobs = try container.decodeIfPresent([Job].self, forKey: .jobs) ?? []
     }
 
     public enum ReadError: Error, Equatable {

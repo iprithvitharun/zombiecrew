@@ -16,7 +16,8 @@ extension Library {
     private static let manyCompactions = 3
 
     func canStartFresh(_ idea: Idea) -> Bool {
-        guard idea.agent == .claude, handovers[idea.id] == nil, helpers[idea.id] == nil, let session = sessions[idea.id]
+        // The front desk starts afresh by itself, and a round is short and has notes of its own.
+        guard idea.agent == .claude, !idea.isFrontDesks, handovers[idea.id] == nil, helpers[idea.id] == nil, let session = sessions[idea.id]
         else { return false }
         return session.sessionID != nil && session.isBetweenTurns && !session.turn.isPausedByLimit
     }

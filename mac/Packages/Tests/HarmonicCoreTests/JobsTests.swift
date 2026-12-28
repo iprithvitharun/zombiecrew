@@ -1,0 +1,93 @@
+import Foundation
+import Testing
+
+@testable import HarmonicCore
+
+@Suite("Jobs (D62)")
+struct JobsTests {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        return calendar
+    }
+
+    private func date(_ text: String) -> Date {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.date(from: text)!
+    }
+
+    @Test("A weekly job's next time is the first one after now, over the weekend too")
+    func next() {
+        let asks = JobSchedule.weekly(days: JobSchedule.weekdays, times: [600, 840, 1080])
+        // 28 December 2026 is a Monday.
+        #expect(asks.next(after: date("2026-12-28 09:59"), calendar: calendar) == date("2026-12-28 10:00"))
+        #expect(asks.next(after: date("2026-12-28 10:00"), calendar: calendar) == date("2026-12-28 14:00"), "not the same time again")
+        #expect(asks.next(after: date("2026-12-28 18:01"), calendar: calendar) == date("2026-12-29 10:00"))
+        #expect(asks.next(after: date("2027-01-01 18:30"), calendar: calendar) == date("2027-01-04 10:00"), "Friday to Monday, over New Year")
+        #expect(JobSchedule.weekly(days: [], times: [600]).next(after: .now) == nil)
+        let once = JobSchedule.once(date("2026-12-28 18:00"))
+        #expect(once.next(after: date("2026-12-28 17:00")) == date("2026-12-28 18:00"))
+        #expect(once.next(after: date("2026-12-28 18:00")) == nil)
+    }
+
+    @Test("When the clocks change, a time that's skipped comes an hour later, and none comes twice")
+    func clockChange() {
+        var london = Calendar(identifier: .gregorian)
+        london.timeZone = TimeZone(identifier: "Europe/London")!
+        let nightly = JobSchedule.weekly(days: JobSchedule.everyDay, times: [90])
+        var at = ISO8601DateFormatter().date(from: "2027-03-27T12:00:00Z")!
+        var hours: [Double] = []
+        for _ in 0..<3 {
+            let next = nightly.next(after: at, calendar: london)!
+            hours.append(next.timeIntervalSince(at) / 3600)
+            at = next
+        }
+        #expect(hours[0] == 13 || hours[0] == 13.5, "28 March has no 01:30, so it's 02:00 or 02:30")
+        #expect(hours.allSatisfy { $0 > 12 && $0 < 25 })
+    }
+
+    @Test("A schedule reads as you'd say it")
+    func words() {
+        func words(_ schedule: JobSchedule) -> String {
+            schedule.words(
+                calendar: calendar,
+                time: { let parts = calendar.dateComponents([.hour, .minute], from: $0); return String(format: "%02d:%02d", parts.hour!, parts.minute!) },
+                day: { "day \(calendar.component(.day, from: $0))" })
+        }
+        #expect(words(.weekly(days: JobSchedule.weekdays, times: [600, 840, 1080])) == "weekdays at 10:00, 14:00 and 18:00")
+        #expect(words(.weekly(days: JobSchedule.everyDay, times: [545])) == "every day at 09:05")
+        #expect(words(.weekly(days: [1, 2, 6], times: [0, 1439])) == "Mon, Fri and Sun at 00:00 and 23:59")
+        #expect(words(.once(date("2026-12-31 18:30"))) == "once, day 31 at 18:30")
+    }
+
+    @Test("A job's name is always one folder", arguments: [
+        ("Team asks", "Team asks"), ("X / LinkedIn", "X - LinkedIn"), ("../../etc", "etc"), (".hidden", "hidden"), ("a:b\\c\n", "a-b-c-"),
+    ])
+    func name(_ given: String, _ wanted: String) { #expect(Job.name(from: given) == wanted) }
+
+    @Test("A job is found by its name, however it's written")
+    func called() {
+        let job = Job(name: "Site check", task: "x")
+        #expect(job.isCalled("Site check") && job.isCalled("site-check") && job.isCalled("SITE CHECK") && !job.isCalled("Site") && !job.isCalled("-"))
+        #expect(Job(name: "✉️", task: "x").isCalled("✉️"))
+    }
+
+    @Test("Names with nothing in them aren't names")
+    func noName() {
+        for text in ["", "  ", "/", "..", "\n"] { #expect(Job.name(from: text) == nil, "\(text)") }
+    }
+
+    @Test("Jobs and directions are saved, and a library from before them still opens")
+    func saved() throws {
+        var job = Job(name: "Team asks", task: "Read the channel", schedule: .weekly(days: [2], times: [600]), nextRun: Date(timeIntervalSince1970: 1000))
+        job.report = "1. A reply"
+        let file = LibraryFile(directions: "Every morning", jobs: [job])
+        let back = try LibraryFile.decode(try file.encoded())
+        #expect(back.directions == "Every morning" && back.jobs.first?.schedule == job.schedule && back.jobs.first?.report == "1. A reply")
+        let old = try LibraryFile.decode(Data(#"{"schemaVersion":1,"projects":[]}"#.utf8))
+        #expect(old.jobs.isEmpty && old.directions.isEmpty && old.closed.isEmpty)
+    }
+}

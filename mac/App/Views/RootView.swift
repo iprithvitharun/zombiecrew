@@ -64,9 +64,20 @@ extension View {
 /// The sessions in scope, as tiles, or one of them on its own (D24).
 private struct MainArea: View {
     @Environment(Library.self) private var library
+    @AppStorage(SettingsKey.showsJobs) private var showsJobs = true
 
     var body: some View {
         content
+            .inspector(
+                isPresented: Binding(
+                    get: { library.scope == .frontDesk && showsJobs },
+                    // Going elsewhere puts it away too, which isn't the user closing it.
+                    set: { if library.scope == .frontDesk { showsJobs = $0 } })
+            ) {
+                JobsPanel()
+                    .inspectorColumnWidth(
+                        min: Metrics.inspectorWidth.min, ideal: Metrics.inspectorWidth.ideal, max: Metrics.inspectorWidth.max)
+            }
             .searchResults()
             .navigationTitle(title)
             .navigationSubtitle(summary)
@@ -101,7 +112,9 @@ private struct MainArea: View {
 
     /// What the sessions in view are doing, at a glance (D36): "2 working · 1 needs you", or nothing.
     private var summary: String {
-        let statuses = library.ideasInScope.compactMap { library.sessions[$0.id]?.status }
+        // The front desk asks what its jobs ask, and that's one thing, not two.
+        let sessions = (library.scope == .frontDesk ? library.openRounds : library.ideasInScope).compactMap { library.sessions[$0.id] }
+        let statuses = sessions.map(\.status)
         let working = statuses.filter { $0 == .working }.count
         let waiting = statuses.filter { $0 == .needsYou }.count
         let done = statuses.filter { $0 == .done }.count
@@ -109,7 +122,7 @@ private struct MainArea: View {
         if waiting > 0 { parts.append(waiting == 1 ? String(localized: "1 needs you") : String(localized: "\(waiting) need you")) }
         if working > 0 { parts.append(String(localized: "\(working) working")) }
         if done > 0 { parts.append(String(localized: "\(done) done")) }
-        let asleep = library.ideasInScope.filter { library.sessions[$0.id]?.isAsleep == true }.count
+        let asleep = sessions.filter { $0.isAsleep && $0.status != .needsYou }.count
         if asleep > 0 { parts.append(String(localized: "\(asleep) asleep")) }
         return parts.joined(separator: " · ")
     }
@@ -127,6 +140,7 @@ private struct MainArea: View {
 /// The same three things wherever you are: the way back to the tiles, search, and a new session.
 private struct MainToolbar: ToolbarContent {
     @Environment(Library.self) private var library
+    @AppStorage(SettingsKey.showsJobs) private var showsJobs = true
 
     var body: some ToolbarContent {
         // One session is on its own: one click brings the rest back (D49).
@@ -143,6 +157,12 @@ private struct MainToolbar: ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button("New Session", systemImage: "plus") { library.newSession() }
                 .help("New session (⌘T)")
+        }
+        if library.scope == .frontDesk {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Directions and Jobs", systemImage: "sidebar.trailing") { showsJobs.toggle() }
+                    .help(showsJobs ? "Hide directions and jobs" : "Show what it does by itself, and when")
+            }
         }
     }
 }

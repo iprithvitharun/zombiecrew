@@ -5,8 +5,8 @@ import Workspace
 
 /// The `crew` command in a session's terminal: an agent can list, start and organize sessions
 /// (D31), through the same code as the menus. It can't keep a session, or close any but the helpers it
-/// started (D57), and only the front desk can say something to one (D60). Any program
-/// on the Mac can leave a request, so each one is checked here, whoever sent it.
+/// started (D57), and only the front desk can say something to one (D60), in a turn the user began (D63). Any
+/// program on the Mac can leave a request, so each one is checked here, whoever sent it.
 extension Library {
     /// The most sessions the command starts in a minute, so a runaway agent can't flood the app.
     static let controlStartsPerMinute = 5
@@ -46,6 +46,7 @@ extension Library {
     private func run(_ command: ControlCommand, from caller: Idea, in directory: String) async throws(ControlError)
         -> String
     {
+        try checkWhoSpeaks(to: command, in: caller)
         switch command {
         case .sessions: return sessionsTable(caller: caller)
         case .projects: return projectsTable()
@@ -68,10 +69,37 @@ extension Library {
             return try await tell(try session(reference, caller: caller), message, from: caller)
         case .hear(let reference): return try await hear(try session(reference, caller: caller), from: caller)
         case .hearResult(let id): return try answer(toHearing: id, from: caller)
+        case .notify: return try notify(from: caller)
+        case .notifyResult(let id): return try canNotify(since: id, from: caller)
         case .closed: return closedTable()
         case .reopen(let reference): return try await reopenFromCommand(reference)
+        case .jobs: return jobsTable()
+        case .setJob(let name, let task, let schedule): return try setJob(name: name, task: task, schedule: schedule, from: caller)
+        case .changeJob(let name, let change): return try changeJob(called: name, change, from: caller)
+        case .remind(let text, let schedule): return try remind(text, schedule, from: caller)
+        case .approve(let reference, let message):
+            return try await approve(try session(reference, caller: caller), message, from: caller)
+        case .ready: return try ready(caller)
+        case .finished(let result): return try finished(result, from: caller)
+        case .mayUse(let payload): return try mayUse(payload, in: caller)
         case .freeComputer(let request):
             return await freeComputer(request, for: caller).reply(to: request.event)
+        }
+    }
+
+    /// What a session may ask for depends on whose words it's acting on (D63). Anyone may look. Without the
+    /// user's word, a job's round only gets help and ends, and the front desk only looks.
+    private func checkWhoSpeaks(to command: ControlCommand, in caller: Idea) throws(ControlError) {
+        switch command {
+        case .sessions, .projects, .waiting, .read, .hear, .hearResult, .notify, .notifyResult, .helperResult, .closed, .jobs, .freeComputer, .mayUse: return
+        case .helper, .close, .ready, .finished: if caller.isFrontDesk != true { return }
+        default: break
+        }
+        if isLocked(caller) {
+            throw ControlError("Not yet: that has to wait until the user says yes. Put it in your report.")
+        }
+        if caller.isFrontDesk == true, sessions[caller.id]?.voice != .user {
+            throw ControlError("The user hasn't said so. Tell them what you'd do, and do it when they answer.")
         }
     }
 
@@ -232,6 +260,7 @@ extension Library {
             let remote = idea.agent == .claude ? (changing ? "turning \(state)" : state) : "-"
             var title = idea.id == caller.id ? "\(idea.title)  (this session)" : idea.title
             if idea.isFrontDesk == true { title += "  (the front desk)" }
+            if idea.isRound { title += idea.id == caller.id ? "" : "  (a job's round)" }
             if let parent = idea.helperOf { title += parent == caller.id ? "  (your helper)" : "  (a helper)" }
             table.append([
                 shortID(idea), status(of: idea), idea.agent.rawValue, remote, idea.pinnedAt == nil ? "no" : "yes",

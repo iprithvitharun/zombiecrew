@@ -39,6 +39,8 @@ public final class AgentTerminal {
     public var onNotification: ((String) -> Void)?
     /// Something typed or pasted that hasn't been sent, which restarting the agent would lose.
     public private(set) var hasUnsentInput = false
+    /// When it was started, or anything was last typed in it, by the user or the app.
+    public private(set) var lastInput = Date.distantPast
     /// A link or a file's path was ⌘-clicked, as it's written in the terminal. Return true to handle it
     /// (the app opens files; web links go to the browser).
     public var onOpenLink: ((String) -> Bool)?
@@ -78,11 +80,13 @@ public final class AgentTerminal {
         guard !isRunning else { return }
         isRunning = true
         hasUnsentInput = false
+        lastInput = .now
         backend.start(plan)
     }
 
     /// Types a message into the agent and presses Return, as if the user did.
     public func submit(_ message: String) {
+        lastInput = .now
         backend.send(Array(message.utf8))
         backend.send([13])
     }
@@ -101,9 +105,18 @@ public final class AgentTerminal {
 
     /// Types text into the agent for the user. Unlike the user's own typing, it doesn't count as
     /// something unsent.
-    public func type(_ text: String) { backend.send(Array(text.utf8)) }
+    public func type(_ text: String) {
+        lastInput = .now
+        backend.send(Array(text.utf8))
+    }
 
-    public func press(_ key: Key) { backend.send(key.bytes) }
+    /// Tells the agent that nobody has it in front of them, the way a terminal does when it loses the keyboard.
+    public func looksAway() { type("\u{1B}[O") }
+
+    public func press(_ key: Key) {
+        lastInput = .now
+        backend.send(key.bytes)
+    }
 
     public func stop() {
         guard isRunning else { return }
@@ -126,6 +139,7 @@ public final class AgentTerminal {
     // Called by the backends, on the main actor.
 
     func edited(_ edit: PromptEdit) {
+        lastInput = .now
         if edit != .cancel { hasUnsentInput = edit == .type || edit == .choose }
         onInput?(edit)
         switch edit {

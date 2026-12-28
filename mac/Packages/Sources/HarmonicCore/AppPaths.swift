@@ -39,6 +39,10 @@ public struct AppPaths: Sendable {
     /// The command's name before D43, kept as a link to `crew` for conversations that learned it.
     public var legacyHelper: URL { bin.appending(path: "harmonic") }
     public var claudeSettings: URL { root.appending(path: "hooks/claude-settings.json") }
+    /// The same for the front desk, which may run every `crew` command: the app checks who's speaking (D63).
+    public var deskSettings: URL { root.appending(path: "hooks/desk-settings.json") }
+    /// The same for a job's rounds, which ask the app before they use a tool that could send something (D63).
+    public var roundSettings: URL { root.appending(path: "hooks/round-settings.json") }
     /// Agents' hooks drop one small file here per event; the app reads and deletes them.
     public var inbox: URL { root.appending(path: "inbox", directoryHint: .isDirectory) }
     /// The `crew` command leaves its requests here and waits for the app's reply in `replies` (D31).
@@ -53,6 +57,15 @@ public struct AppPaths: Sendable {
     /// remembers its trust answer for this folder, which it never does for the home folder, so it asks
     /// only once. Sessions started before 18 Dec 2026 keep working in the home folder.
     public static var workspace: URL { .homeDirectory.appending(path: appName, directoryHint: .isDirectory) }
+
+    /// The front desk's own folder, where it works: the user's directions, its notes, and a folder for each
+    /// job (D62). The trust answer for the workspace covers it.
+    public static var frontDesk: URL { workspace.appending(path: "Front Desk", directoryHint: .isDirectory) }
+    /// A copy of the directions for agents to read. The app writes it, and never reads it back.
+    public static var directions: URL { frontDesk.appending(path: "Directions.md") }
+    public static let notesName = "Notes.md"
+    /// `name` comes from `Job.name(from:)`, so it's a single folder.
+    public static func folder(ofJob name: String) -> URL { frontDesk.appending(path: name, directoryHint: .isDirectory) }
 
     /// Where a repo idea's worktree goes.
     public func worktree(project: Project, slug: String) -> URL {

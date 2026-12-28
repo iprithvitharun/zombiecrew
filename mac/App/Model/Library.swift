@@ -51,6 +51,15 @@ enum Layout: String, CaseIterable {
     case focus
 }
 
+/// What a new session is for.
+enum SessionRole {
+    case usual
+    case frontDesk
+    case helper(HelperOrder)
+    /// One round of a job (D62).
+    case round(Job)
+}
+
 /// The app's state: projects, their ideas, and each idea's live session. One per app.
 @MainActor @Observable
 final class Library {
@@ -123,6 +132,12 @@ final class Library {
     var stoppingServers: Set<pid_t> = []
     /// Helpers whose answer a session still waits for, or that are about to close (D57).
     @ObservationIgnored var helpers: [UUID: HelperRun] = [:]
+    /// What the user wants done, in their own words, and the jobs made from it (D62).
+    var directions = ""
+    var jobs: [Job] = []
+    @ObservationIgnored var rounds: [UUID: RoundRun] = [:]
+    /// Rounds and their helpers that wait for a permission, which the front desk knows.
+    @ObservationIgnored var knownStuck: Set<UUID> = []
     /// The sessions the front desk is waiting to hear from (D60).
     @ObservationIgnored var heard: [String: HearRun] = [:]
     /// Sessions writing a note for the conversation that takes over (D58).
@@ -181,14 +196,17 @@ final class Library {
     /// The ideas the main area shows: the pinned ones, every project's, or the selected project's.
     var ideasInScope: [Idea] {
         switch scope {
-        case .frontDesk: [frontDesk].compactMap(\.self)
+        case .frontDesk: [frontDesk].compactMap(\.self) + openRounds
         case .pinned: pinnedIdeas
         // Oldest first across projects, so a new session stays where its line was typed, at the end.
-        case .all: projects.flatMap(\.ideas).filter { $0.isFrontDesk != true }.sorted { $0.createdAt < $1.createdAt }
-        case .project: withLingering((selectedProject?.ideas ?? []).filter { $0.isFrontDesk != true })
+        case .all: projects.flatMap(\.ideas).filter { !$0.isFrontDesks }.sorted { $0.createdAt < $1.createdAt }
+        case .project: withLingering((selectedProject?.ideas ?? []).filter { !$0.isFrontDesks })
         case nil: []
         }
     }
+
+    /// The sessions of jobs that are at work or wait for you, listed under the front desk.
+    var openRounds: [Idea] { projects.flatMap(\.ideas).filter(\.isRound).sorted { $0.createdAt < $1.createdAt } }
 
     private func withLingering(_ ideas: [Idea]) -> [Idea] {
         var ideas = ideas
@@ -214,7 +232,7 @@ final class Library {
     var selectedIdea: Idea? {
         let ideas = ideasInScope
         guard let scope else { return nil }
-        return ideas.first { $0.id == selectedIdeaIDs[scope] } ?? ideas.last
+        return ideas.first { $0.id == selectedIdeaIDs[scope] } ?? (scope == .frontDesk ? ideas.first : ideas.last)
     }
 
     /// Selects an idea without changing the layout. Pinned and All Sessions stay where they are. The
@@ -222,7 +240,7 @@ final class Library {
     func select(_ idea: Idea, byClicking: Bool = false) {
         guard let project = project(containing: idea.id) else { return }
         switch scope {
-        case _ where idea.isFrontDesk == true: scope = .frontDesk
+        case _ where idea.isFrontDesks: scope = .frontDesk
         case .pinned, .all: break
         case .project where ideasInScope.contains { $0.id == idea.id }: break
         case .project, .frontDesk, nil: scope = .project(project.id)
@@ -312,14 +330,14 @@ final class Library {
 
     /// Shows a session wherever it is: in the current view if it's there, else in its project.
     func go(to idea: Idea) {
-        if idea.isFrontDesk != true, !ideasInScope.contains(where: { $0.id == idea.id }), let project = project(containing: idea.id) {
+        if !idea.isFrontDesks, !ideasInScope.contains(where: { $0.id == idea.id }), let project = project(containing: idea.id) {
             selectedIdea.flatMap { sessions[$0.id] }?.seen()
             // Selected before it shows, or the project's last one would count as looked at.
             selectedIdeaIDs[.project(project.id)] = idea.id
             scope = .project(project.id)
         }
         select(idea)
-        if idea.isFrontDesk == true { layout = .focus }
+        if idea.isFrontDesks { layout = .focus }
     }
 
     /// Goes to a session and opens it on its own: what picking it by name does, in the sidebar or in search.
@@ -498,8 +516,9 @@ final class Library {
     @discardableResult
     func startIdea(
         _ task: String, agent: AgentKind, in project: Project?, remoteControl: Bool? = nil, askedForCopy: Bool = false,
-        showing: Bool = true, helping caller: HelperOrder? = nil, asFrontDesk: Bool = false
+        showing: Bool = true, as role: SessionRole = .usual
     ) -> Idea {
+        let caller: HelperOrder? = if case .helper(let order) = role { order } else { nil }
         // Decided and recorded in one go on the main actor, so two quick starts can't both take the folder.
         let copies = caller?.copies ?? usesCopy(in: project, agent: agent, askedForCopy: askedForCopy)
         let occupant = project.flatMap { occupant(of: $0) }
@@ -511,23 +530,37 @@ final class Library {
                 for: project, title: title, paths: paths, closed: Set(closedIdeas.map(\.idea.copyPath)))
             made = Idea(title: title, task: task, agent: agent, slug: slug, copyPath: path.path)
         } else {
-            if project.kind == .quick {
-                try? FileManager.default.createDirectory(at: AppPaths.workspace, withIntermediateDirectories: true)
-            }
-            let folder = caller?.folder ?? (project.kind == .quick ? AppPaths.workspace.path : project.path)
+            let place =
+                switch role {
+                case .frontDesk: AppPaths.frontDesk
+                case .round(let job): AppPaths.folder(ofJob: job.name)
+                case .usual, .helper: AppPaths.workspace
+                }
+            if project.kind == .quick { try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
+            let folder = caller?.folder ?? (project.kind == .quick ? place.path : project.path)
             made = Idea(title: title, task: task, agent: agent, slug: title.slugified, copyPath: folder)
             made.inPlace = true
         }
         if agent == .claude { made.remoteControl = remoteControl }
-        if asFrontDesk {
+        switch role {
+        case .usual: break
+        case .frontDesk:
             made.title = Self.frontDeskName
             made.isFrontDesk = true
+        case .round(let job):
+            made.title = job.name
+            made.jobID = job.id
+            made.task = AgentLauncher.roundTask(for: job)
+        case .helper(let order):
+            made.helperOf = order.callerID
+            made.jobID = order.jobID
+            made.task = order.task
+        }
+        // These two are called what they are from the start, also in Claude.
+        let isNamed = made.isFrontDesks && made.helperOf == nil
+        if isNamed {
             made.isNamedByUser = true
             made.isPlacedByUser = true
-        }
-        if let caller {
-            made.helperOf = caller.callerID
-            made.task = caller.task
         }
         let idea = made
         // Unselected scopes show their newest session, so hold on to the one in view.
@@ -567,7 +600,7 @@ final class Library {
                 } else if !FileManager.default.fileExists(atPath: idea.copyPath) {
                     throw Copies.Failure.folderGone(idea.copyPath)
                 }
-                launch(idea.id, resume: false, name: asFrontDesk ? idea.title : nil)
+                launch(idea.id, resume: false, name: isNamed ? idea.title : nil)
             } catch {
                 if !showing { startFailures[idea.id] = error.localizedDescription }
                 if copies { putAway(idea, of: project) }
@@ -607,7 +640,8 @@ final class Library {
     /// real folder only stops: its folder stays exactly where it is (D42).
     /// `message` replaces the usual notice when it wasn't you who closed it (D57). It still offers Undo, but
     /// leaves ⌘Z alone, which is for what you did.
-    func close(_ idea: Idea, saying message: String? = nil) {
+    /// `quietly` says nothing at all, for a job's round that's over.
+    func close(_ idea: Idea, saying message: String? = nil, quietly: Bool = false) {
         guard let project = project(containing: idea.id) else { return }
         // Closing the one session on screen goes back to the others, not to whichever is next.
         if layout == .focus, selectedIdea?.id == idea.id { layout = .grid }
@@ -626,7 +660,7 @@ final class Library {
             let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
             remember(closed)
             scheduleSave()
-            sayClosed(closed, message)
+            if !quietly { sayClosed(closed, message) }
             return
         }
         Task {
@@ -748,7 +782,7 @@ final class Library {
     /// Recent Claude conversations that aren't already sessions here, open or closed, for ⌘K.
     func conversationsToBringIn() async -> [ClaudeConversation] {
         let known = Set(projects.flatMap(\.ideas).compactMap(conversationID(of:)) + closedIdeas.compactMap(\.idea.sessionID))
-        let found = await conversationIndex.recent(excluding: [paths.root.path])
+        let found = await conversationIndex.recent(excluding: [paths.root.path, AppPaths.frontDesk.path])
         return found.filter { !known.contains($0.id) }
     }
 
@@ -815,6 +849,8 @@ final class Library {
 
     private func remember(_ closed: ClosedIdea) {
         closedIdeas.removeAll { $0.id == closed.id }
+        // Of a job's rounds the last one is enough: they'd push out the sessions you closed yourself.
+        if closed.idea.isRound { closedIdeas.removeAll { $0.idea.isRound && $0.idea.jobID == closed.idea.jobID } }
         closedIdeas.insert(closed, at: 0)
         let cutoff = Date.now.addingTimeInterval(-ClosedIdea.keptFor)
         let dropped = closedIdeas.enumerated().filter { $0.offset >= ClosedIdea.limit || $0.element.closedAt < cutoff }
@@ -1116,6 +1152,8 @@ final class Library {
         var idea = closed
         // There's one front desk. If a new one started meanwhile, this is a session like any other.
         if frontDesk != nil { idea.isFrontDesk = nil }
+        // The same goes for a round, once its job has moved on.
+        if !jobs.contains(where: { $0.round == idea.id }) { idea.jobID = nil }
         update(projectID) { $0.ideas.append(idea) }
         makeSession(for: idea)
         if showing { go(to: idea) }
@@ -1147,6 +1185,7 @@ final class Library {
     /// A session wants something else, or nothing any more: say so if you're in another app (D53).
     private func requestChanged(_ session: IdeaSession) {
         notifier.withdraw(session.ideaID)
+        if let idea = idea(session.ideaID) { noticeStuckRound(idea) }
         // The front desk only asks while you're talking to it.
         guard session.status == .needsYou, !NSApp.isActive, session.ideaID != frontDesk?.id else { return }
         let turn = session.turn
@@ -1207,6 +1246,7 @@ final class Library {
                     self?.sessions[event.ideaID]?.handle(event.kind)
                     if let count = event.leftRunning { self?.sessions[event.ideaID]?.leftRunning = count }
                     if let schedule = event.schedule { self?.sessions[event.ideaID]?.scheduled(schedule) }
+                    self?.noticeTurn(event)
                     self?.noticeHelper(event)
                     self?.noticeHandover(event)
                     self?.noticeAnswer(event)
@@ -1332,6 +1372,8 @@ final class Library {
         do {
             let file = Copies.restoringInPlace(try LibraryFile.decode(Data(contentsOf: paths.library)))
             projects = file.projects
+            directions = file.directions
+            jobs = file.jobs
             let cutoff = Date.now.addingTimeInterval(-ClosedIdea.keptFor)
             closedIdeas = Array(file.closed.filter { $0.closedAt >= cutoff }.prefix(ClosedIdea.limit))
             forget(file.closed.filter { closed in !closedIdeas.contains { $0.id == closed.id } })
@@ -1381,10 +1423,12 @@ final class Library {
             case "all": .all
             default: projects.first { $0.id.uuidString == place }.map { .project($0.id) } ?? fallback
             }
+        // It always fills the window, whatever became of the session you had open there.
+        if scope == .frontDesk { layout = .focus }
         let last = defaults.string(forKey: SettingsKey.lastSession)
         guard let scope, let idea = ideasInScope.first(where: { $0.id.uuidString == last }) else { return }
         selectedIdeaIDs[scope] = idea.id
-        layout = defaults.string(forKey: SettingsKey.lastLayout).flatMap(Layout.init) ?? .grid
+        if scope != .frontDesk { layout = defaults.string(forKey: SettingsKey.lastLayout).flatMap(Layout.init) ?? .grid }
     }
 
     /// Writes are batched: 300 ms after the last change.
@@ -1405,7 +1449,7 @@ final class Library {
             return project
         }
         do {
-            try LibraryFile(projects: snapshot, closed: closedIdeas).write(to: paths.library)
+            try LibraryFile(projects: snapshot, closed: closedIdeas, directions: directions, jobs: jobs).write(to: paths.library)
         } catch {
             notice = Notice(message: String(localized: "Couldn't save your library. \(error.localizedDescription)"))
         }
@@ -1482,13 +1526,19 @@ enum SettingsKey {
     static let helpers = "helpers"
     /// Open the app again when it closes by itself (D61).
     static let reopensItself = "reopensItself"
+    /// When the front desk's conversation began (D64).
+    static let frontDeskBegan = "frontDeskBegan"
+    /// The directions and jobs are open beside the front desk.
+    static let showsJobs = "showsJobs"
+    /// Directions that are typed but not saved.
+    static let directionsDraft = "directionsDraft"
     /// Where earlier quick sessions worked has been worked out (D55).
     static let hasLookedBack = "hasLookedBack"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
             defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
-            holdSpaceToTalk: true, sleepAfterHours: 24.0, helpers: 3, reopensItself: true,
+            holdSpaceToTalk: true, sleepAfterHours: 24.0, helpers: 3, reopensItself: true, showsJobs: true,
         ])
     }
 }

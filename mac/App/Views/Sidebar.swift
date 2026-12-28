@@ -19,10 +19,15 @@ struct Sidebar: View {
                 ScopeRow("Front Desk", symbol: "headset", count: 0)
                     .tag(Row.scope(.frontDesk))
                     .help("One session that knows all the others. Ask it what needs you, answer them, or give it something new, also from your phone.")
+                // Its jobs, while they're at work or wait for you (D62).
+                ForEach(library.openRounds) { idea in
+                    SessionRow(idea: idea)
+                        .tag(Row.session(idea.id))
+                }
             }
             ScopeRow(
                 "All Sessions", symbol: "square.grid.2x2",
-                count: library.projects.reduce(0) { $0 + $1.ideas.count { $0.isFrontDesk != true } }
+                count: library.projects.reduce(0) { $0 + $1.ideas.count { !$0.isFrontDesks } }
             )
             .tag(Row.scope(.all))
             if !library.pinnedIdeas.isEmpty || library.scope == .pinned {
@@ -59,7 +64,7 @@ struct Sidebar: View {
     @ViewBuilder private func rows(for project: Project) -> some View {
         ProjectRow(project: project)
             .tag(Row.scope(.project(project.id)))
-        ForEach(project.ideas.filter { $0.isFrontDesk != true }) { idea in
+        ForEach(project.ideas.filter { !$0.isFrontDesks }) { idea in
             SessionRow(idea: idea)
                 .tag(Row.session(idea.id))
         }
@@ -69,7 +74,7 @@ struct Sidebar: View {
     private var selection: Binding<Row?> {
         Binding(
             get: {
-                if library.layout == .focus, library.scope != .frontDesk, let idea = library.selectedIdea {
+                if library.layout == .focus, let idea = library.selectedIdea, idea.isFrontDesk != true {
                     return .session(idea.id)
                 }
                 return library.scope.map(Row.scope)

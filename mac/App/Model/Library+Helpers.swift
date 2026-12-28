@@ -13,6 +13,8 @@ struct HelperOrder {
     var folder: String?
     /// The copy its own copy starts from, when the session that asked works in one.
     var source: URL?
+    /// The job it helps with, when a round asked. Then it can't send anything either (D63).
+    var jobID: UUID?
 }
 
 /// A helper at work.
@@ -57,7 +59,9 @@ extension Library {
                 "\(working.count) helper\(working.count == 1 ? " is" : "s are") working already, the most the user allows. Wait for one to finish, or do this yourself.")
         }
         // Of the agents, DeepSeek can't say what it answered.
-        let agent = new.agent ?? (newIdeaAgent == .deepseek ? .claude : newIdeaAgent)
+        let agent = new.agent ?? (newIdeaAgent == .deepseek || caller.jobID != nil ? .claude : newIdeaAgent)
+        // Only Claude asks the app before it uses a tool.
+        guard caller.jobID == nil || agent == .claude else { throw ControlError("A round's helper has to be claude.") }
         guard agent != .deepseek else { throw ControlError("A helper can be claude or codex.") }
         guard startableAgents.contains(agent) else {
             throw ControlError("\(agent.displayName) isn't installed on this Mac.")
@@ -75,6 +79,7 @@ extension Library {
         var order = HelperOrder(
             callerID: caller.id, task: AgentLauncher.helperTask(new.task, from: caller.title, in: place), copies: copies)
         order.source = callersCopy
+        order.jobID = caller.jobID
         if new.here { order.folder = callersCopy?.path ?? project?.path }
 
         var commit: String?
@@ -85,7 +90,7 @@ extension Library {
             guard self.idea(caller.id) != nil else { throw ControlError("The session that asked was closed.") }
         }
         let startedAt = Date.now
-        let idea = startIdea(new.task, agent: agent, in: project, remoteControl: false, showing: false, helping: order)
+        let idea = startIdea(new.task, agent: agent, in: project, remoteControl: false, showing: false, as: .helper(order))
         helpers[idea.id] = HelperRun(callerID: caller.id, startedAt: startedAt, commit: commit)
         notice = Notice(message: String(localized: "“\(caller.title)” started a helper: “\(idea.title)”"))
         _ = try await waitForCopy(of: idea)
@@ -104,7 +109,12 @@ extension Library {
         if event.prompt != nil {
             helpers[event.ideaID]?.prompts += 1
             // The first was its task. Another is yours, so it's your session now, and nobody else closes it.
-            if helpers[event.ideaID]?.isJoinedByUser ?? true { updateIdea(event.ideaID) { $0.helperOf = nil } }
+            if helpers[event.ideaID]?.isJoinedByUser ?? true {
+                updateIdea(event.ideaID) {
+                    $0.helperOf = nil
+                    $0.jobID = nil
+                }
+            }
         }
         switch event.kind {
         case .done: helpers[event.ideaID]?.answer = (event.reply ?? "", .now)
@@ -206,9 +216,13 @@ extension Library {
         }
     }
 
-    private func isLookedAt(_ ideaID: UUID) -> Bool {
+    func isLookedAt(_ ideaID: UUID) -> Bool {
         selectedIdea?.id == ideaID && (layout == .focus || NSApp.isActive)
     }
+
+    /// The user has this session in front of them right now, so there's no need to tell them about it. A Mac
+    /// they have walked away from still shows what they looked at last.
+    func isWatched(_ ideaID: UUID) -> Bool { NSApp.isActive && selectedIdea?.id == ideaID && Presence.isAtMac }
 
     /// `crew close`: only a session's own helpers, and not one the user has taken over.
     func closeHelper(_ helper: Idea, of caller: Idea) throws(ControlError) -> String {

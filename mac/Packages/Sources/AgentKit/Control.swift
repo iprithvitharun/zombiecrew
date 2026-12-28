@@ -28,10 +28,29 @@ public enum ControlCommand: Equatable, Sendable {
     case hear(session: String)
     /// Has it said it?
     case hearResult(id: String)
+    /// The front desk waits until a notification can get through (D62).
+    case notify
+    case notifyResult(id: String)
     case closed
     case reopen(session: String)
+    /// The user's jobs: when they run, and what waits for a yes (D62).
+    case jobs
+    case setJob(name: String, task: String, schedule: JobSchedule?)
+    case changeJob(name: String, JobChange)
+    /// The front desk says it to the user at that time.
+    case remind(text: String, JobSchedule)
+    /// The front desk passes on the user's yes to what a round has ready (D63).
+    case approve(session: String, message: String)
+    /// A round has something for the user, and waits for their answer.
+    case ready
+    /// A round is over. Nothing waits for the user.
+    case finished(result: String)
+    /// A round's session is about to use a tool: may it?
+    case mayUse(payload: String)
     /// A session was refused the computer because another one has it.
     case freeComputer(ComputerUse.Request)
+
+    public enum JobChange: String, Equatable, Sendable { case run, pause, resume, remove }
 
     public struct NewSession: Equatable, Sendable {
         public var task = ""
@@ -71,16 +90,24 @@ public enum ControlCommand: Equatable, Sendable {
     static let maxTask = 8000
 
     /// Reads the words after `crew`. The error is the message to print.
-    public static func parse(_ arguments: [String]) throws(ControlError) -> ControlCommand {
+    public static func parse(
+        _ arguments: [String], now: Date = .now, calendar: Calendar = .current
+    ) throws(ControlError) -> ControlCommand {
         guard let verb = arguments.first else { throw ControlError(usage) }
         let rest = Array(arguments.dropFirst())
         switch verb {
-        case "sessions", "projects", "waiting", "closed":
-            guard rest.isEmpty else { throw ControlError("`crew \(verb)` takes no arguments.") }
+        case "sessions", "projects", "waiting", "closed", "jobs", "ready", "notify":
+            guard rest.isEmpty else {
+                throw ControlError(
+                    "`crew \(verb)` takes no arguments." + (verb == "ready" ? " Run it on its own, then write the report as your last message." : ""))
+            }
             return switch verb {
             case "sessions": .sessions
             case "projects": .projects
             case "waiting": .waiting
+            case "jobs": .jobs
+            case "ready": .ready
+            case "notify": .notify
             default: .closed
             }
         case "read", "wake", "hear", "reopen":
@@ -91,19 +118,35 @@ public enum ControlCommand: Equatable, Sendable {
             case "hear": .hear(session: rest[0])
             default: .reopen(session: rest[0])
             }
-        case "hear-result":
+        case "hear-result", "notify-result":
             // Asked by the command itself while it waits, so it isn't in the usage.
             guard rest.count == 1 else { throw ControlError(usage) }
-            return .hearResult(id: rest[0])
-        case "tell":
+            return verb == "hear-result" ? .hearResult(id: rest[0]) : .notifyResult(id: rest[0])
+        case "tell", "approve":
             let message = typeable(rest.dropFirst().joined(separator: " "))
             guard let session = rest.first, !session.isEmpty, !message.isEmpty else {
-                throw ControlError("usage: crew tell SESSION \"MESSAGE\"")
+                throw ControlError("usage: crew \(verb) SESSION \"\(verb == "tell" ? "MESSAGE" : "WHAT THE USER SAID YES TO")\"")
             }
             guard message.count <= maxTask else {
                 throw ControlError("The message is too long: keep it under \(maxTask) characters.")
             }
-            return .tell(session: session, message: message)
+            return verb == "tell" ? .tell(session: session, message: message) : .approve(session: session, message: message)
+        case "finished":
+            let result = typeable(rest.joined(separator: " "))
+            guard !result.isEmpty else { throw ControlError("usage: crew finished \"WHAT CAME OF IT, IN A LINE\"") }
+            return .finished(result: String(result.prefix(1000)))
+        case "job": return try parseJob(rest, now: now, calendar: calendar)
+        case "remind":
+            let (schedule, words) = try parseWhen(rest, now: now, calendar: calendar)
+            let text = typeable(words.joined(separator: " "))
+            guard let schedule, !text.isEmpty else {
+                throw ControlError("usage: crew remind --in 20m|--at 18:00 [--on 2026-12-31 | --days weekdays] \"WHAT TO REMIND THEM OF\"")
+            }
+            return .remind(text: text, schedule)
+        case "guard":
+            // Asked by the hook in a round's session, so it isn't in the usage.
+            guard rest.count == 1 else { throw ControlError(usage) }
+            return .mayUse(payload: rest[0])
         case "new":
             return .new(try parseNew(rest))
         case "helper":
@@ -136,6 +179,113 @@ public enum ControlCommand: Equatable, Sendable {
             return .freeComputer(request)
         default:
             throw ControlError("Unknown command “\(verb)”.\n\n" + usage)
+        }
+    }
+
+    // MARK: Jobs
+
+    private static func parseJob(
+        _ arguments: [String], now: Date, calendar: Calendar
+    ) throws(ControlError) -> ControlCommand {
+        let example = "crew job set \"Inbox\" --days weekdays --at 09:00,14:00 \"WHAT TO DO\""
+        guard let verb = arguments.first else { throw ControlError("usage: \(example), or crew job run|pause|resume|remove NAME") }
+        let rest = Array(arguments.dropFirst())
+        if let change = JobChange(rawValue: verb) {
+            guard rest.count == 1, let name = Job.name(from: rest[0]) else { throw ControlError("usage: crew job \(verb) NAME") }
+            return .changeJob(name: name, change)
+        }
+        guard verb == "set" else { throw ControlError("Unknown: crew job \(verb). Use set, run, pause, resume or remove.") }
+        guard let first = rest.first, !first.hasPrefix("-"), let name = Job.name(from: first) else {
+            throw ControlError("The job's name comes first: \(example)")
+        }
+        guard first.count <= Job.longestName else { throw ControlError("Give the job a name under \(Job.longestName) characters.") }
+        let (schedule, words) = try parseWhen(Array(rest.dropFirst()), now: now, calendar: calendar)
+        let task = typeable(words.joined(separator: " "))
+        guard !task.isEmpty else { throw ControlError("Say what the job does: \(example)") }
+        guard task.count <= maxTask else { throw ControlError("That's too long: keep it under \(maxTask) characters.") }
+        return .setJob(name: name, task: task, schedule: schedule)
+    }
+
+    /// Takes `--days`, `--at`, `--on` and `--in` out of the words. No schedule when there's none of them.
+    private static func parseWhen(
+        _ arguments: [String], now: Date, calendar: Calendar
+    ) throws(ControlError) -> (JobSchedule?, [String]) {
+        var given: [String: String] = [:]
+        var words: [String] = []
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            if words.isEmpty, argument == "--" {
+                words = Array(arguments[(index + 1)...])
+                break
+            }
+            if words.isEmpty, argument.hasPrefix("--") {
+                guard ["--days", "--at", "--on", "--in"].contains(argument) else {
+                    throw ControlError("Unknown option \(argument): use --days, --at, --on or --in.")
+                }
+                index += 1
+                guard index < arguments.count, !arguments[index].hasPrefix("--") else { throw ControlError("\(argument) needs a value.") }
+                given[argument] = arguments[index].lowercased()
+            } else {
+                words.append(argument)
+            }
+            index += 1
+        }
+        if let wait = given["--in"] {
+            guard given.count == 1, let match = wait.wholeMatch(of: /(\d{1,4})(m|min|h|d)/), let amount = Double(match.output.1), amount > 0 else {
+                throw ControlError("--in takes a time from now by itself, such as 20m, 2h or 3d.")
+            }
+            let unit: Double = ["h": 3600, "d": 86400][String(match.output.2)] ?? 60
+            return (.once(now.addingTimeInterval(amount * unit)), words)
+        }
+        guard let at = given["--at"] else {
+            guard given.isEmpty else { throw ControlError("Say at what time too: --at 09:00, or several, --at 09:00,14:00.") }
+            return (nil, words)
+        }
+        var times: Set<Int> = []
+        for part in at.split(separator: ",") {
+            guard let match = part.trimmingCharacters(in: .whitespaces).wholeMatch(of: /(\d{1,2}):(\d{2})/), let hour = Int(match.output.1),
+                let minute = Int(match.output.2), hour < 24, minute < 60
+            else { throw ControlError("“\(part)” isn't a time. Write it as 09:00 or 18:30, with a comma between several.") }
+            times.insert(hour * 60 + minute)
+        }
+        guard !times.isEmpty, times.count <= 48 else { throw ControlError("--at takes 1 to 48 times.") }
+        if let days = given["--days"] {
+            guard given["--on"] == nil else { throw ControlError("Use --days to repeat it, or --on for one day, not both.") }
+            return (.weekly(days: try weekdays(in: days), times: times.sorted()), words)
+        }
+        guard times.count == 1, let time = times.first else {
+            throw ControlError("Several times a day need --days: daily, weekdays, weekends, or mon,wed,fri.")
+        }
+        var day = DateComponents(hour: time / 60, minute: time % 60)
+        if let on = given["--on"] {
+            guard let match = on.wholeMatch(of: /(\d{4})-(\d{2})-(\d{2})/) else { throw ControlError("--on takes a date such as 2026-12-31.") }
+            (day.year, day.month, day.day) = (Int(match.output.1), Int(match.output.2), Int(match.output.3))
+            guard let date = calendar.date(from: day), date > now, calendar.component(.day, from: date) == day.day else {
+                throw ControlError("\(on) at \(at) isn't a time still to come.")
+            }
+            return (.once(date), words)
+        }
+        guard let date = calendar.nextDate(after: now, matching: day, matchingPolicy: .nextTime) else { throw ControlError("\(at) isn't a time.") }
+        return (.once(date), words)
+    }
+
+    private static func weekdays(in text: String) throws(ControlError) -> [Int] {
+        switch text {
+        case "daily", "everyday", "every-day", "all": return JobSchedule.everyDay
+        case "weekdays": return JobSchedule.weekdays
+        case "weekends": return JobSchedule.weekends
+        default:
+            var days: Set<Int> = []
+            for part in text.split(separator: ",") {
+                let names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+                guard let day = names.firstIndex(of: String(part.trimmingCharacters(in: .whitespaces).prefix(3))) else {
+                    throw ControlError("“\(part)” isn't a day. Use daily, weekdays, weekends, or mon,wed,fri.")
+                }
+                days.insert(day + 1)
+            }
+            guard !days.isEmpty else { throw ControlError("--days takes daily, weekdays, weekends, or mon,wed,fri.") }
+            return days.sorted()
         }
     }
 
@@ -214,12 +364,25 @@ public enum ControlCommand: Equatable, Sendable {
           crew tell SESSION MESSAGE           pass on what the user said (only the front desk can)
           crew hear SESSION                   wait until it has finished, and print what it says (only the front
                                               desk can; run it in the background)
+          crew jobs                           the user's jobs: when each runs, and what waits for their yes
+          crew job set NAME [when] TASK       add a job, or change the one with that name (only the front desk);
+                                              without a time it runs only when the user asks
+              --days weekdays --at 09:00,14:00    every week: daily, weekdays, weekends, or mon,wed,fri
+              --at 18:00, --on 2026-12-31 --at 18:00, --in 2h    once
+          crew job run|pause|resume|remove NAME
+          crew remind [when] TEXT             remind the user of it at that time (only the front desk)
+          crew notify                         wait until a notification can reach the user's phone, or none is
+                                              needed (only the front desk; run it in the background)
+          crew approve SESSION MESSAGE        pass on the user's yes to what a job has ready (only the front desk)
+          crew ready                          in a job's session: the message this turn ends with is a report, and
+                                              waits for the user's answer
+          crew finished RESULT                in a job's session: it's done, and nothing waits for the user
           crew pin SESSION                    pin it to the Pinned board
           crew unpin SESSION                  take it off the Pinned board
           crew remote-control SESSION on|off  open a Claude session from the phone, or stop
           crew add-project FOLDER             add a folder as a project
         SESSION is an ID from `crew sessions`, or `this` for this session.
-        TASK and MESSAGE can be `-`, to read them from standard input.
+        TASK, MESSAGE, TEXT and RESULT can be `-`, to read them from standard input.
         Other sessions can't be closed from here: close them in the app.
         """
 }
@@ -245,6 +408,8 @@ public struct ControlRequest: Equatable, Sendable {
     public let problem: String?
 
     static let maxBytes = 64 * 1024
+    /// What a tool is about to do comes whole, with the file it writes.
+    static let maxPayload = 4 * 1024 * 1024
     static let maxArguments = 64
 
     public init(callerID: UUID, replyID: String, directory: String, arguments: [String], problem: String? = nil) {
@@ -267,17 +432,18 @@ public struct ControlRequest: Equatable, Sendable {
         else { return nil }
         let replyID = String(fields[1])
         let data: Data
-        switch SmallFile.read(file, limit: maxBytes) {
+        let tooLong = ControlRequest(
+            callerID: callerID, replyID: replyID, directory: "", arguments: [],
+            problem: "That command is too long: keep it under \(maxBytes / 1024) KB.")
+        switch SmallFile.read(file, limit: maxPayload) {
         case .data(let read): data = read
-        case .tooLarge:
-            return ControlRequest(
-                callerID: callerID, replyID: replyID, directory: "", arguments: [],
-                problem: "That command is too long: keep it under \(maxBytes / 1024) KB.")
+        case .tooLarge: return tooLong
         case .unreadable: return nil
         }
         var parts = data.split(separator: 0, omittingEmptySubsequences: false).map {
             String(decoding: $0, as: UTF8.self)
         }
+        guard data.count <= maxBytes || parts.dropFirst().first == "guard" else { return tooLong }
         // Every part ends in a NUL, so the last split is empty.
         guard parts.last == "", parts.count >= 2 else { return nil }
         parts.removeLast()

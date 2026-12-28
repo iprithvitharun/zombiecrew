@@ -40,6 +40,12 @@ final class IdeaSession {
     var compactions = 0
     /// How many prompts its agent has taken since the app opened, so the front desk knows one arrived (D60).
     @ObservationIgnored var promptsTaken = 0
+    /// Whose words the turn it's in began with. That decides what the front desk and a job's round may do (D63).
+    var voice = AgentLauncher.Voice.app
+    /// It's going on because something it started has ended, not because anyone spoke.
+    @ObservationIgnored var isOnNews = false
+    /// When it was last asked something.
+    @ObservationIgnored var askedAt = Date.distantPast
     /// Claude has said that it's up. Before that, what's typed can be lost or answer a question of its own.
     @ObservationIgnored private var hasReported = false
     var isReady: Bool { isRunning && (hasReported || (agent != .claude && startedAt.timeIntervalSinceNow < -5)) }
@@ -167,6 +173,12 @@ final class IdeaSession {
         terminal.type("\u{1B}[200~/cd \(folder)\u{1B}[201~\r")
     }
 
+    /// Starts a new conversation with Claude's own `/clear`, which keeps its place on the phone (D64).
+    func typeClear() {
+        guard isBetweenTurns else { return }
+        terminal.type("/clear\r")
+    }
+
     /// Starts another conversation in the same place, or goes back to an earlier one and what it had
     /// scheduled (D58).
     func restart(in conversation: String?, wakesUntil: Date? = nil, then: @escaping () -> Void) {
@@ -187,13 +199,12 @@ final class IdeaSession {
 
     /// Whether stopping its agent now would lose nothing: it has finished, it has a conversation to come
     /// back to, and nothing you typed, no question and nothing it started is waiting.
-    var canSleep: Bool {
-        isBetweenTurns && sessionID != nil && agent != .deepseek && !wouldLoseWork && turn.question == nil
-    }
+    var canSleep: Bool { canStop && turn.question == nil }
+    private var canStop: Bool { isBetweenTurns && sessionID != nil && agent != .deepseek && !wouldLoseWork }
 
     /// Stops the agent until the session is wanted again. It keeps what it said, such as an offer.
-    func sleep() {
-        guard canSleep else { return }
+    func sleep(evenWithQuestion: Bool = false) {
+        guard evenWithQuestion ? canStop : canSleep else { return }
         isFallingAsleep = true
         turnAcrossRestart = turn
         terminal.stop()
@@ -308,6 +319,9 @@ final class IdeaSession {
 
     /// The user has looked at what a finished session made, so it stops saying so.
     func seen() { change { $0.seen() } }
+
+    /// It waits for the user's answer to this, whatever its last message was.
+    func asks(_ question: String) { change { $0.become(.needsYou, .asksInText(question)) } }
 
     /// The user says the question it ended with needs no answer.
     func dismissQuestion() { change { $0.dismissQuestion() } }
