@@ -99,7 +99,7 @@ private struct JobCard: View {
                 Spacer(minLength: Spacing.s)
                 Menu {
                     if job.isReminder != true {
-                        Button("Run Now") { run() }.disabled(round != nil)
+                        Button("Run Now") { run() }.disabled(job.reportedAt != nil || (round.flatMap { library.sessions[$0.id] })?.status == .working)
                     }
                     if job.schedule != nil {
                         Button(job.isPaused == true ? "Resume" : "Pause") { library.setPaused(job.isPaused != true, job.id) }
@@ -148,7 +148,7 @@ private struct JobCard: View {
 
     private func run() {
         do {
-            try library.startRound(of: job.id)
+            try library.runNow(job.id)
         } catch {
             library.notice = Notice(message: error.message)
         }

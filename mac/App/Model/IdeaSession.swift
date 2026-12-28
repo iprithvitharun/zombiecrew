@@ -40,12 +40,11 @@ final class IdeaSession {
     var compactions = 0
     /// How many prompts its agent has taken since the app opened, so the front desk knows one arrived (D60).
     @ObservationIgnored var promptsTaken = 0
-    /// Whose words the turn it's in began with. That decides what the front desk and a job's round may do (D63).
-    var voice = AgentLauncher.Voice.app
-    /// It's going on because something it started has ended, not because anyone spoke.
-    @ObservationIgnored var isOnNews = false
-    /// When it was last asked something.
-    @ObservationIgnored var askedAt = Date.distantPast
+    /// Whose words it's acting on. That decides what the front desk and a job's round may do (D63).
+    private(set) var turns = TurnVoice()
+    var voice: AgentLauncher.Voice { turns.voice }
+    /// You've typed here since it was last asked something.
+    @ObservationIgnored var hasBeenTypedIn = false
     /// Claude has said that it's up. Before that, what's typed can be lost or answer a question of its own.
     @ObservationIgnored private var hasReported = false
     var isReady: Bool { isRunning && (hasReported || (agent != .claude && startedAt.timeIntervalSinceNow < -5)) }
@@ -59,7 +58,8 @@ final class IdeaSession {
     @ObservationIgnored private(set) var hasRun = false
     @ObservationIgnored let terminal = AgentTerminal()
     @ObservationIgnored var onSave: () -> Void = {}
-    @ObservationIgnored var onStatusChange: () -> Void = {}
+    /// Called with what it was before.
+    @ObservationIgnored var onStatusChange: (IdeaStatus) -> Void = { _ in }
     /// What it needs from the user changed, or it needs nothing now.
     @ObservationIgnored var onRequestChange: () -> Void = {}
     /// The user pressed Return in Claude, which may have been a `/rename`.
@@ -70,6 +70,8 @@ final class IdeaSession {
     @ObservationIgnored var onConversationCleared: () -> Void = {}
     /// A key was pressed in it while it slept.
     @ObservationIgnored var onWake: () -> Void = {}
+    /// Its agent ended, and nobody here asked it to.
+    @ObservationIgnored var onExit: () -> Void = {}
     @ObservationIgnored private var isFallingAsleep = false
     /// Set while the agent stops to be started again: what to do once it has exited.
     @ObservationIgnored private var afterStop: (() -> Void)?
@@ -102,6 +104,9 @@ final class IdeaSession {
     var offer: String? { if case .offers(let text) = turn.detail { text } else { nil } }
 
     var canStart: Bool { !isRunning && !isPreparing }
+
+    /// Its agent ran and has ended, and it isn't asleep.
+    var hasClosed: Bool { hasRun && canStart && !isAsleep }
 
     /// Between turns with nothing typed: the app can type a command, or restart the agent, without
     /// losing anything the user wrote.
@@ -243,6 +248,7 @@ final class IdeaSession {
             }
             self?.touched()
             self?.hasTyped = true
+            if edit == .type || edit == .submit { self?.hasBeenTypedIn = true }
             self?.change { $0.typed(edit, into: agent) }
         }
         terminal.onNotification = { [weak self] message in
@@ -284,6 +290,8 @@ final class IdeaSession {
         conversations = sessionID.map { [$0] } ?? []
         leftRunning = 0
         isAsleep = false
+        turns = TurnVoice()
+        hasBeenTypedIn = false
         touched()
         terminal.start(plan)
         isRunning = true
@@ -317,6 +325,20 @@ final class IdeaSession {
         }
     }
 
+    /// Follows whose words it's acting on. What it's asked can be from you if you typed here, or could on your phone.
+    func hear(_ event: HookEvent) -> TurnVoice.Change? {
+        var next = turns
+        let change = next.hear(event, isTyped: hasBeenTypedIn || runningRemoteControl == true)
+        if case .working(byUser: true) = event.kind { hasBeenTypedIn = false }
+        if next != turns { turns = next }
+        return change
+    }
+
+    func readsOn() -> Bool { turns.readsOn() }
+
+    /// Nothing can be sent from here until the user says so again.
+    func lock() { turns.lock() }
+
     /// The user has looked at what a finished session made, so it stops saying so.
     func seen() { change { $0.seen() } }
 
@@ -339,7 +361,7 @@ final class IdeaSession {
     func close() {
         isClosed = true
         cancelWork()
-        if isRunning { terminal.stop() } else { onStatusChange = {} }
+        if isRunning { terminal.stop() } else { onStatusChange = { _ in } }
     }
 
     func stop() {
@@ -359,7 +381,7 @@ final class IdeaSession {
         turn = next
         if next.status != before.status {
             statusSince = .now
-            onStatusChange()
+            onStatusChange(before.status)
         }
         if next.question != before.question { onSave() }
         if next.status == .needsYou || before.status == .needsYou { onRequestChange() }
@@ -405,6 +427,7 @@ final class IdeaSession {
     private func exited(_ code: Int32?, failure: String? = nil) {
         isRunning = false
         runningRemoteControl = nil
+        leftRunning = 0
         cancelWork()
         if isFallingAsleep {
             // It still shows as done until you've looked.
@@ -422,13 +445,14 @@ final class IdeaSession {
         }
         if let failure {
             set(.failed, .says(failure))
-        } else if let code, code != 0 {
-            set(.failed, .says("The agent stopped with exit code \(code)."))
+        } else if code != 0 {
+            // No code means that something stopped it, such as macOS when memory runs out.
+            set(.failed, .says(code.map { "The agent stopped with exit code \($0)." } ?? "Something stopped the agent."))
         } else {
             set(.idle, .says("The agent closed."))
         }
         // The library's callback holds this session, so its last status still reaches the Dock badge.
-        if isClosed { onStatusChange = {} }
+        if isClosed { onStatusChange = { _ in } } else { onExit() }
     }
 
     private func cancelWork() {

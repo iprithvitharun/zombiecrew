@@ -109,8 +109,10 @@ extension Library {
         if event.prompt != nil {
             helpers[event.ideaID]?.prompts += 1
             // The first was its task. Another is yours, so it's your session now, and nobody else closes it.
+            // A round's helper stays one unless you typed here yourself: it can't send anything until then.
             if helpers[event.ideaID]?.isJoinedByUser ?? true {
                 updateIdea(event.ideaID) {
+                    guard $0.jobID == nil || sessions[event.ideaID]?.turns.lastVoice == .user else { return }
                     $0.helperOf = nil
                     $0.jobID = nil
                 }
@@ -118,7 +120,7 @@ extension Library {
         }
         switch event.kind {
         case .done: helpers[event.ideaID]?.answer = (event.reply ?? "", .now)
-        case .working, .waitingForAgents, .interrupted, .limited: helpers[event.ideaID]?.answer = nil
+        case .working, .goesOn, .waitingForAgents, .interrupted, .limited: helpers[event.ideaID]?.answer = nil
         default: break
         }
     }

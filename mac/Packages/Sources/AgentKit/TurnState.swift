@@ -36,10 +36,13 @@ public struct TurnState: Equatable, Sendable {
 
     public mutating func handle(_ event: HookEvent.Kind) {
         switch event {
-        case .working(let byUser):
-            unanswered = byUser ? nil : question ?? covered ?? unanswered
+        case .working(byUser: true):
+            unanswered = nil
+            become(.working)
+        case .working(byUser: false), .goesOn:
+            unanswered = question ?? covered ?? unanswered
             // One of Claude's agents can still be asking, whatever Claude itself is doing.
-            if byUser || requests.isEmpty { become(.working) }
+            if requests.isEmpty { become(.working) }
         case .waitingForAgents(let count, let asked):
             // It can ask while its agents go on without it.
             let question = asked.flatMap { $0.soundsOptional ? nil : $0.text }

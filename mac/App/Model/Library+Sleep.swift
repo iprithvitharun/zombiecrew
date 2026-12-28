@@ -88,6 +88,7 @@ extension Library {
 
     /// While the app is open: looks for servers, often while you're here, and puts idle sessions to sleep.
     func keepHouse() async {
+        retimeJobs()
         resumeRounds()
         await startWhatShouldBeAwake()
         await search.loadPrompts()

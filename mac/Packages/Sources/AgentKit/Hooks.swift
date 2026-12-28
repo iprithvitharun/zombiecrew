@@ -6,6 +6,8 @@ public struct HookEvent: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// Going on, because of a prompt, or `byUser: false`, because something Claude started has ended.
         case working(byUser: Bool)
+        /// Going on with what a usage limit had stopped.
+        case goesOn
         /// A tool is over, so it was allowed to run. `byItself` is false for one of Claude's own agents.
         case usedTool(id: Int, byItself: Bool)
         /// Claude ended its turn, but agents it started are still going. It carries on when they finish.
@@ -54,6 +56,14 @@ public struct HookEvent: Equatable, Sendable {
     public let work: Work?
     /// The folder the agent is in as it says this.
     public let folder: String?
+    /// Claude's ID for the turn it's in. What's typed meanwhile comes with the same one, and so does what its own
+    /// agents do, also those from an earlier turn.
+    public let turn: String?
+    /// Which of Claude's own agents this is from. Nil for Claude itself.
+    public let agent: String?
+    /// What goes on by itself, such as a server or an agent: what a tool has just started, what's still running as the
+    /// turn ends, or what has ended, when that's the news.
+    public let running: [Running]
 
     public struct Work: Equatable, Sendable {
         public let path: String
@@ -62,6 +72,17 @@ public struct HookEvent: Equatable, Sendable {
         public init(path: String, isEdit: Bool) {
             self.path = path
             self.isEdit = isEdit
+        }
+    }
+
+    public struct Running: Equatable, Sendable {
+        public let id: String
+        /// It's one of Claude's own agents, not a command.
+        public let isAgent: Bool
+
+        public init(id: String, isAgent: Bool) {
+            self.id = id
+            self.isAgent = isAgent
         }
     }
 
@@ -75,7 +96,8 @@ public struct HookEvent: Equatable, Sendable {
 
     public init(
         ideaID: UUID, kind: Kind, prompt: String? = nil, sessionID: String? = nil, transcriptPath: String? = nil,
-        leftRunning: Int? = nil, schedule: Schedule? = nil, reply: String? = nil, work: Work? = nil, folder: String? = nil
+        leftRunning: Int? = nil, schedule: Schedule? = nil, reply: String? = nil, work: Work? = nil, folder: String? = nil,
+        turn: String? = nil, agent: String? = nil, running: [Running] = []
     ) {
         self.ideaID = ideaID
         self.kind = kind
@@ -87,6 +109,9 @@ public struct HookEvent: Equatable, Sendable {
         self.reply = reply
         self.work = work
         self.folder = folder
+        self.turn = turn
+        self.agent = agent
+        self.running = running
     }
 
     /// Reads one event file from the inbox (`<idea>.<event>.<unique>.json`) and deletes it.
@@ -105,7 +130,7 @@ public struct HookEvent: Equatable, Sendable {
         let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let kind: Kind? =
             switch fields[1] {
-            case "prompt": .working(byUser: !isOwnNews(payload))
+            case "prompt": isAfterLimit(payload) ? .goesOn : .working(byUser: !isOwnNews(payload))
             case "permission": .asks(AgentRequest(permission: payload))
             // Stopping a turn ends its tool too, after the news that it was stopped.
             case "tool":
@@ -160,7 +185,8 @@ public struct HookEvent: Equatable, Sendable {
                 schedule: schedule(fields[1], payload), reply: reply,
                 work: fields[1] == "tool" && payload["error"] == nil
                     ? work(tool: payload["tool_name"] as? String, input: payload["tool_input"] as? [String: Any]) : nil,
-                folder: payload["cwd"] as? String)
+                folder: payload["cwd"] as? String, turn: payload["prompt_id"] as? String, agent: payload["agent_id"] as? String,
+                running: running(fields[1], payload))
         }
     }
 
@@ -183,7 +209,7 @@ public struct HookEvent: Equatable, Sendable {
         let message = payload["message"] as? String
         return switch payload["notification_type"] as? String {
         case "idle_prompt": .atPrompt
-        case "quota_auto_resume_fired": .working(byUser: false)
+        case "quota_auto_resume_fired": .goesOn
         case "quota_auto_resume_disabled": .limited(message: message)
         case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input",
             // The limit reset while the Mac slept: Claude waits for Return.
@@ -207,11 +233,16 @@ public struct HookEvent: Equatable, Sendable {
         return prompt.replacing(/\s*<\/?pasted_content id="\w+">\s*/, with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Claude is also prompted by its own news: a background command ended, or one of its agents reports
-    /// back. Nobody typed that.
+    /// Claude is also prompted by its own news: a background command ended, one of its agents or another
+    /// session writes to it, or it goes on after a usage limit. Nobody typed that.
     private static func isOwnNews(_ payload: [String: Any]) -> Bool {
         guard let prompt = payload["prompt"] as? String else { return false }
-        return prompt.hasPrefix("<task-notification>") || prompt.hasPrefix("<agent-message")
+        return isAfterLimit(payload)
+            || ["<task-notification>", "<agent-message", "<teammate-message", "<cross-session-message", "<channel source="].contains { prompt.hasPrefix($0) }
+    }
+
+    private static func isAfterLimit(_ payload: [String: Any]) -> Bool {
+        (payload["prompt"] as? String)?.hasPrefix("Your claude.ai usage limit has reset.") == true
     }
 
     /// Codex names each task in a turn of its own, which it reports like any other: it's over while the
@@ -238,6 +269,27 @@ public struct HookEvent: Equatable, Sendable {
                 || (task["command"] as? String)?.contains(#/\b(crew|harmonic) helper\b/#) == true
         }
         return agents.isEmpty ? nil : agents.count
+    }
+
+    private static func running(_ event: Substring, _ payload: [String: Any]) -> [Running] {
+        switch event {
+        case "stop":
+            return (payload["background_tasks"] as? [[String: Any]] ?? []).filter { $0["status"] as? String == "running" }.compactMap { task in
+                (task["id"] as? String).map { Running(id: $0, isAgent: task["type"] as? String == "subagent") }
+            }
+        case "tool":
+            let response = payload["tool_response"] as? [String: Any]
+            if let id = response?["agentId"] as? String { return [Running(id: id, isAgent: true)] }
+            return (response?["backgroundTaskId"] as? String).map { [Running(id: $0, isAgent: false)] } ?? []
+        case "prompt":
+            // Only the first words are Claude's. After them comes what the command or the agent said.
+            guard let prompt = payload["prompt"] as? String else { return [] }
+            if let news = prompt.prefixMatch(of: /<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/) {
+                return [Running(id: String(news.output.1), isAgent: false)]
+            }
+            return prompt.prefixMatch(of: /<agent-message from="([^"]+)"/).map { [Running(id: String($0.output.1), isAgent: true)] } ?? []
+        default: return []
+        }
     }
 
     private static func leftRunning(_ payload: [String: Any]) -> Int {
@@ -308,7 +360,7 @@ public enum Helper {
         for (file, role) in [(paths.claudeSettings, Role.usual), (paths.deskSettings, .frontDesk), (paths.roundSettings, .round)] {
             try claudeSettings(
                 helper: paths.helper.path, reportsEveryEnding: reportsEveryEnding(claudeVersion),
-                holdSpaceToTalk: holdSpaceToTalk, for: role
+                blocksOnFailure: blocksOnFailure(claudeVersion), holdSpaceToTalk: holdSpaceToTalk, for: role
             ).write(to: file, options: .atomic)
         }
     }
@@ -323,11 +375,16 @@ public enum Helper {
 
     /// Whether this Claude Code knows the `Interrupt` hook, new in 2.1.335. An older one opens every
     /// session with a warning about a hook it doesn't know, so it isn't told about it.
-    static func reportsEveryEnding(_ version: String?) -> Bool {
+    static func reportsEveryEnding(_ version: String?) -> Bool { isAtLeast([2, 1, 335], version) }
+
+    /// Whether a hook that fails or takes too long can count as a no. Before 2.1.295 it was always a yes.
+    static func blocksOnFailure(_ version: String?) -> Bool { isAtLeast([2, 1, 295], version) }
+
+    private static func isAtLeast(_ wanted: [Int], _ version: String?) -> Bool {
         guard let numbers = version?.firstMatch(of: /(\d+)\.(\d+)\.(\d+)/)?.output,
             let major = Int(numbers.1), let minor = Int(numbers.2), let patch = Int(numbers.3)
         else { return false }
-        return [major, minor, patch].lexicographicallyPrecedes([2, 1, 335]) == false
+        return ![major, minor, patch].lexicographicallyPrecedes(wanted)
     }
 
     /// The command was `harmonic` before D43. Conversations that began then were told that name, so
@@ -347,7 +404,8 @@ public enum Helper {
     /// Claude's own dictation: hold Space in its prompt and talk (D50). A job's rounds ask the app before each
     /// tool that isn't known to be harmless, and no answer is a no (D63).
     static func claudeSettings(
-        helper: String, reportsEveryEnding: Bool = true, holdSpaceToTalk: Bool = true, for role: Role = .usual
+        helper: String, reportsEveryEnding: Bool = true, blocksOnFailure: Bool = true, holdSpaceToTalk: Bool = true,
+        for role: Role = .usual
     ) throws -> Data {
         var events = [
             "SessionStart": "session", "UserPromptSubmit": "prompt", "PostToolUse": "tool",
@@ -383,14 +441,16 @@ public enum Helper {
             // would come back sounding like the user.
             permissions["deny"] = ["CronCreate", "ScheduleWakeup", "Edit(/\(AppPaths.directions.path))"]
         case .round:
-            hooks["PreToolUse"] = [[
-                "matcher": RoundGuard.matcher,
-                "hooks": [["type": "command", "command": "\(helper.shellQuoted) guard || exit 2", "timeout": 60] as [String: Any]],
-            ]]
+            var guarding: [String: Any] = ["type": "command", "command": "\(helper.shellQuoted) guard || exit 2", "timeout": 120]
+            // The Mac may sleep while it waits for the app's answer. Running out of time is a no too.
+            if blocksOnFailure { guarding["onFailure"] = "block" }
+            hooks["PreToolUse"] = [["matcher": RoundGuard.matcher, "hooks": [guarding]]]
             // Nobody is there to allow these: its notes, its helpers, which are locked too, and how a round ends.
             allowed += [
                 "Bash(crew ready)", "Bash(crew finished *)", "Bash(crew helper *)", "Bash(crew close *)", "Read(\(desk))", "Edit(\(desk))",
             ]
+            // A yes is for now. A timer would bring it back later, with nobody there.
+            permissions["deny"] = ["CronCreate", "ScheduleWakeup"]
         }
         permissions["allow"] = allowed
         var settings: [String: Any] = ["hooks": hooks, "permissions": permissions]

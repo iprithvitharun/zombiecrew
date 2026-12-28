@@ -118,9 +118,9 @@ Sessions consume their streams on the main actor.
 
 **Fresh start:** `Handover` holds both prompts and keeps the note out of git. The agent restarts with the note as its task (D58, `Library+FreshStart.swift`).
 
-**Front desk and jobs:** `Library+FrontDesk.swift` passes messages on. `Library+Jobs.swift` keeps the times and looks after rounds: a round's `Stop` carries its report. `AgentLauncher.Voice` says who a prompt comes from, going by the words the app puts before its own (D60, D62).
+**Front desk and jobs:** `Library+FrontDesk.swift` passes messages on. `Library+Jobs.swift` keeps the times and looks after rounds: a round's `Stop` carries its report. `AgentLauncher.Voice` says who a prompt comes from: by the words the app puts before its own, and otherwise by whether you've typed in that session. `TurnVoice` keeps that for each turn and what it started (D60, D62, D63).
 
-**The lock:** a round's settings add a `PreToolUse` hook that runs `crew guard`. The app answers from `RoundGuard`, which reads shell commands with `ShellCommands` (D63).
+**The lock:** a round's settings add a `PreToolUse` hook that runs `crew guard`. The app answers from `RoundGuard`. For the shell, `ShellCommands` takes a script apart and `ShellGuard` judges each command in it (D63).
 
 **Liveness check:** if an agent that should have started work hasn't sent a hook or printed anything 8 s after launch, the idea says it needs you. The usual cause is a macOS privacy prompt or the agent's own trust question.
 

@@ -4,8 +4,8 @@ import HarmonicCore
 /// What a job's round may do before the user has said yes (D63): read anything, and make things on this Mac.
 /// Whatever could send, post, push or publish waits, and so does anything not known to be harmless.
 ///
-/// It's asked before each tool runs. A script can still reach the network in ways nobody can see from its
-/// command, so the round is told the rule too, and Claude's own permissions still apply.
+/// It's asked before each tool runs. Code can still reach the network in ways that reading it doesn't show, so the
+/// round is told the rule too, and Claude's own permissions still apply.
 public enum RoundGuard {
     /// Claude's own tools that only read, or that stay in its session. The app isn't asked.
     static let harmless = [
@@ -18,12 +18,14 @@ public enum RoundGuard {
     /// The tools the app is asked about: every other one, also those that don't exist yet.
     static var matcher: String { "^(?!(\(harmless.joined(separator: "|")))$).+" }
 
-    /// Why a tool has to wait, or nil when it can run. `payload` is what Claude hands its hook.
-    public static func objection(to payload: String, paths: AppPaths) -> String? {
+    /// Why a tool has to wait, or nil when it can run, and which of Claude's own agents wants it. `payload` is what Claude
+    /// hands its hook.
+    public static func verdict(on payload: String, paths: AppPaths) -> (agent: String?, objection: String?) {
         guard let call = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
             let tool = call["tool_name"] as? String
-        else { return refusal("something that couldn't be read") }
-        return waits(tool, input: call["tool_input"] as? [String: Any] ?? [:], paths: paths).map(refusal)
+        else { return (nil, refusal("something that couldn't be read")) }
+        let waits = waits(tool, input: call["tool_input"] as? [String: Any] ?? [:], folder: call["cwd"] as? String, paths: paths)
+        return (call["agent_id"] as? String, waits.map(refusal))
     }
 
     private static func refusal(_ what: String) -> String {
@@ -34,12 +36,12 @@ public enum RoundGuard {
     }
 
     /// What has to wait in this call, in a few words.
-    static func waits(_ tool: String, input: [String: Any], paths: AppPaths) -> String? {
+    static func waits(_ tool: String, input: [String: Any], folder: String? = nil, paths: AppPaths) -> String? {
         switch tool {
         case _ where harmless.contains(tool): return nil
         case "Bash", "Monitor":
             guard let command = input["command"] as? String else { return tool }
-            return waits(inShell: command, paths: paths)
+            return waits(inShell: command, folder: folder, paths: paths)
         case "Write", "Edit", "MultiEdit", "NotebookEdit":
             guard let path = (input["file_path"] ?? input["notebook_path"]) as? String else { return tool }
             return isOffLimits(path, paths: paths) ? "changing `\((path as NSString).lastPathComponent)`" : nil
@@ -52,10 +54,28 @@ public enum RoundGuard {
         }
     }
 
+    private static func waits(inShell script: String, folder: String?, paths: AppPaths) -> String? {
+        // A project's own scripts may well look at them.
+        if script.replacingOccurrences(of: "\\", with: "").contains(/disableAllHooks|\.claude\/settings/) { return "touching Claude's settings" }
+        return ShellGuard(folder: folder, isOffLimits: { isOffLimits($0, paths: paths) }, oversteps: { oversteps($0, paths: paths) }).reason(in: script)?.what
+    }
+
+    /// What nothing a round runs may mention, because the app goes by it to tell who's speaking and what a round may do.
+    private static func oversteps(_ text: String, paths: AppPaths) -> String? {
+        let plain = text.replacingOccurrences(of: "\\", with: "")
+        if plain.contains("HARMONIC_") { return "speaking for another session" }
+        // However the way there is written, it ends like this.
+        let root = paths.root.pathComponents.suffix(2).joined(separator: "/")
+        return ownFiles.contains { plain.localizedCaseInsensitiveContains(root + "/" + $0) } ? "touching the app's own files" : nil
+    }
+
     // MARK: Files
 
-    /// A round can change any file but those that say what a round may do: the app's own, the user's directions
-    /// and Claude's settings, wherever they are.
+    private static let ownFiles = ["hooks", "bin", "requests", "replies", "inbox", "library.json"]
+
+    /// A round can change any file but those that say what it, or a session nobody locked, may do: the app's own, the
+    /// user's directions, the front desk's notes, Claude's settings and Git's hooks in any project, what starts when the
+    /// user logs in, and their own setup of the shell, Git and Claude, which is what's hidden in their home folder.
     static func isOffLimits(_ path: String, paths: AppPaths) -> Bool {
         // Macs don't tell capitals apart in paths, and a link can lead anywhere.
         func real(_ path: String) -> String {
@@ -72,9 +92,14 @@ public enum RoundGuard {
             return "/" + missing.joined(separator: "/").lowercased()
         }
         let place = real(path)
-        let own = ["hooks", "bin", "requests", "replies", "inbox", "library.json"].map { real(paths.root.appending(path: $0).path) }
-        return own.contains { place == $0 || place.hasPrefix($0 + "/") } || place == real(AppPaths.directions.path)
-            || place.contains(/\/\.claude\/(settings[^\/]*\.json$|hooks\/)/)
+        let whole = ownFiles.map { paths.root.appending(path: $0).path }
+            + [AppPaths.directions.path, AppPaths.frontDesk.appending(path: AppPaths.notesName).path]
+        let home = real("~") + "/"
+        let inHome = place.hasPrefix(home) ? String(place.dropFirst(home.count)) : ""
+        // What Claude remembers about a project, it keeps in there.
+        let isTheirs = inHome.hasPrefix(".") && ![".claude/projects/", ".trash", ".cache/", ".npm/"].contains { inHome.hasPrefix($0) }
+        return isTheirs || whole.map(real).contains { place == $0 || place.hasPrefix($0 + "/") }
+            || place.contains(/\/\.claude\/(settings[^\/]*\.json$|hooks\/)|\/\.git\/(hooks\/|config$)|\/library\/launch(agents|daemons)\//)
     }
 
     // MARK: Connectors and browsers
@@ -82,7 +107,7 @@ public enum RoundGuard {
     /// In the browser it can open pages, read and scroll. A click can press Send.
     private static let browserReads: Set<String> = [
         "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "navigate", "get_page_text", "read_page", "find",
-        "read_console_messages", "read_network_requests", "list_connected_browsers", "select_browser", "resize_window",
+        "read_console_messages", "read_network_requests", "list_connected_browsers", "select_browser", "resize_window", "shortcuts_list",
     ]
     private static let browserLooks: Set<String> = ["screenshot", "scroll", "scroll_to", "zoom", "wait", "hover"]
 
@@ -93,7 +118,15 @@ public enum RoundGuard {
         let name = parts[2...].joined(separator: "__")
         if server.contains("claude"), server.contains("chrome") { return waits(inBrowser: name, input: input) }
         if server.contains("computer-use") || server.contains("computer_use") { return "using the user's screen" }
-        return isReading(name) ? nil : "`\(name)`, which isn't known to only read,"
+        if staysHere.contains(where: server.contains) { return nil }
+        if otherReads.contains(name) || (name == "create_session" && server.contains("figma")) { return leadsAway(input["url"]) ? "that link" : nil }
+        // What's searched for can be about creating things. A database is told to.
+        let isTold = words(in: name).contains { ["query", "sql", "graphql", "execute"].contains($0) }
+        let told = isTold ? texts(in: input) : []
+        if told.contains(where: changesData) { return "changing data" }
+        if let method = input["method"] as? String, ["POST", "PUT", "PATCH", "DELETE"].contains(method.uppercased()) { return "sending data with `\(name)`" }
+        let isAsked = told.contains { $0.contains(/(?i)^\s*(select|with|show|describe|explain)\s/) }
+        return isAsked || isReading(name) ? nil : "`\(name)`, which isn't known to only read,"
     }
 
     private static func waits(inBrowser name: String, input: [String: Any]) -> String? {
@@ -108,166 +141,77 @@ public enum RoundGuard {
         case "computer":
             let action = input["action"] as? String ?? ""
             return browserLooks.contains(action) ? nil : "`\(action)` in the browser"
-        case "navigate":
-            let address = (input["url"] as? String ?? "").lowercased()
-            // Without one it's https. `javascript:` and links into other apps can do anything.
-            let scheme = address.prefixMatch(of: /([a-z][a-z0-9+.-]*):(?!\d)/)?.output.1
-            return scheme.map { ["http", "https", "about", "file"].contains($0) } ?? true ? nil : "that link"
+        case "navigate": return leadsAway(input["url"]) ? "that link" : nil
         default: return browserReads.contains(name) ? nil : "`\(name)` in the browser"
         }
     }
 
-    private static let readingWords: Set<String> = [
-        "get", "list", "read", "search", "find", "fetch", "query", "describe", "view", "show", "lookup", "discover",
-        "history", "status", "info", "whoami", "download", "snapshot", "screenshot", "metadata", "schema", "check", "count",
-        "browse", "guide", "help", "version", "date", "time",
+    /// `javascript:` and links into other apps can do anything. Without a scheme it's https.
+    private static func leadsAway(_ url: Any?) -> Bool {
+        let scheme = (url as? String ?? "").lowercased().prefixMatch(of: /([a-z][a-z0-9+.-]*):(?!\d)/)?.output.1
+        return scheme.map { !["http", "https", "about", "file"].contains($0) } ?? false
+    }
+
+    /// Servers that only work on this Mac: Xcode with its simulators, and one to think in steps.
+    private static let staysHere = ["xcodebuildmcp", "ios-simulator", "sequential-thinking"]
+    /// Tools that only read, or stay on this Mac, though their names don't say so: those of other browsers, of
+    /// Context7, Exa, shadcn and Userpilot, and ZombieMac's.
+    private static let otherReads: Set<String> = [
+        "browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_take_screenshot", "browser_tabs", "browser_wait_for", "browser_resize",
+        "browser_close", "browser_hover", "browser_console_messages", "browser_network_requests", "navigate_page", "new_page", "select_page", "resize_page",
+        "take_snapshot", "take_screenshot", "wait_for", "emulate", "performance_start_trace", "performance_stop_trace", "resolve-library-id", "crawling_exa", "get_add_command_for_items", "run_report", "run_saved_report",
+        "keep_mac_awake",
+    ]
+
+    /// All the text in what a tool is given, however deep.
+    private static func texts(in value: Any) -> [String] {
+        switch value {
+        case let text as String: [text]
+        case let list as [Any]: list.flatMap(texts)
+        case let fields as [String: Any]: fields.values.flatMap(texts)
+        default: []
+        }
+    }
+
+    /// A database's `query` can also write, in SQL or GraphQL.
+    static func changesData(_ query: String) -> Bool {
+        query.contains(/(?i)\b((insert|replace|merge)\s+(or\s+\w+\s+)?into|update\s+\S+(\s+(as\s+)?\w+)?\s+set|delete\s+from|truncate\s+\w|(grant|revoke)\s+[\w\s,]+\s(on|to|from)|copy\s+\S+\s+(to|from)|(drop|alter|create)\s+(or\s+replace\s+)?((unique|temp|temporary|materialized)\s+)*(table|view|index|schema|database|function|procedure|role|user|policy|trigger|extension|type|sequence))\b|\bselect\s.*[\s.](http_(post|put|patch|delete)|dblink\w*)\s*\(|(^|\})\s*mutation\b/)
+    }
+
+    /// These say that a tool reads, wherever they stand.
+    private static let readingVerbs: Set<String> = [
+        "get", "list", "read", "search", "find", "fetch", "query", "describe", "view", "show", "lookup", "discover", "browse", "download", "check", "whoami", "scrape", "crawl", "extract", "ask", "suggest",
+        "retrieve", "analyze", "count",
+    ]
+    /// These do only at the end, as in `conversations_history`, or alone.
+    private static let readingNouns: Set<String> = [
+        "history", "status", "info", "metadata", "tree", "log", "logs", "diff", "replies", "unreads", "summary", "events", "guide", "help", "version", "time", "details", "usage", "map", "me", "reader", "readonly",
     ]
     private static let writingWords: Set<String> = [
-        "create", "add", "update", "edit", "write", "delete", "remove", "send", "post", "reply", "respond", "publish",
-        "move", "merge", "set", "upload", "replace", "transition", "run", "trigger", "invite", "share", "forward",
-        "trash", "mark", "attach", "complete", "rename", "schedule", "start", "stop", "approve", "submit", "draft",
-        "click", "type", "press", "fill", "react", "archive", "join", "leave", "execute",
+        "create", "add", "update", "edit", "write", "delete", "remove", "send", "post", "reply", "respond", "publish", "move", "merge", "set", "upload", "replace", "transition", "run", "trigger", "invite",
+        "share", "forward", "trash", "mark", "attach", "detach", "complete", "rename", "schedule", "start", "stop", "approve", "submit", "draft", "click", "type", "press", "fill", "react", "archive", "join", "leave",
+        "execute", "save", "insert", "append", "assign", "close", "reopen", "lock", "unlock", "pin", "unpin", "star", "follow", "subscribe", "vote", "label", "apply", "import", "export", "sync", "push", "deploy", "generate",
+        "make", "build", "cancel", "enable", "disable", "register", "copy", "duplicate", "resolve", "request", "dismiss", "connect", "disconnect", "authenticate", "login", "logout", "buy", "pay", "order", "book", "clear",
+        "reset", "restore", "undo", "install", "patch", "put", "grant", "revoke", "accept", "reject", "decline", "confirm", "open", "record", "toggle", "purge", "wipe", "drop", "call", "dial", "watch", "unwatch", "use",
     ]
-    /// Whatever the name begins with, these change something.
-    private static let alwaysWriting: Set<String> = ["send", "delete", "create", "update", "write", "publish", "replace"]
+    /// Whatever the name begins with, these change something, or let someone in.
+    private static let alwaysWriting: Set<String> = ["send", "delete", "create", "update", "write", "publish", "replace", "add", "remove", "edit", "insert", "submit", "reply", "assign", "access"]
+
+    private static func words(in name: String) -> [String] {
+        let words = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.output.1)_\($0.output.2)" }.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "_")
+        // In these, "request" isn't what the tool does.
+        return words.replacing(/(pull|merge)_request/, with: { _ in "pr" }).replacing("who_am_i", with: "whoami").split(separator: "_").map(String.init)
+    }
 
     /// Whether a connector's tool only reads, judged by the first word in its name that says.
     static func isReading(_ name: String) -> Bool {
-        let words = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.output.1)_\($0.output.2)" }.lowercased()
-            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        guard alwaysWriting.isDisjoint(with: words) else { return false }
+        let words = words(in: name)
+        guard alwaysWriting.isDisjoint(with: words), !zip(words, words.dropFirst()).contains(where: { $0 == "check" && ["in", "out"].contains($1) }) else { return false }
+        // `find_and_book_slot`
+        if let and = words.firstIndex(of: "and"), words[and...].contains(where: writingWords.contains) { return false }
+        if ["reader", "readonly"].contains(words.last) { return true }
         // `executeRead` runs something that's named elsewhere, and says what kind it is.
-        return words.drop { $0 == "execute" }.first { readingWords.contains($0) || writingWords.contains($0) }
-            .map(readingWords.contains) ?? false
-    }
-
-    // MARK: The shell
-
-    static func waits(inShell script: String, paths: AppPaths) -> String? {
-        let plain = script.replacingOccurrences(of: "\\", with: "")
-        if plain.contains("HARMONIC_") { return "speaking for another session" }
-        let own = paths.root.path + "/"
-        for part in ["hooks", "requests", "replies", "inbox", "bin", "library.json"] where plain.localizedCaseInsensitiveContains(own + part) {
-            return "touching the app's own files"
-        }
-        if plain.contains(/disableAllHooks|\.claude\/settings/) { return "touching Claude's settings" }
-        for command in ShellCommands(script).found {
-            if let what = waits(command) { return what }
-        }
-        return nil
-    }
-
-    /// Words that come before the command they run, with those of their options that take a value.
-    private static let wrappers: [String: Set<String>] = [
-        "then": [], "do": [], "else": [], "elif": [], "if": [], "while": [], "until": [], "!": [], "{": [], "time": [],
-        "nohup": [], "command": [], "builtin": [], "exec": ["-a"], "noglob": [], "env": ["-u", "-C", "-P"], "nice": ["-n"],
-        "timeout": ["-s", "-k"], "gtimeout": ["-s", "-k"], "npx": ["-p", "--package"], "bunx": [], "pnpx": [],
-        "xargs": ["-I", "-J", "-n", "-P", "-L", "-R", "-S", "-s", "-d", "-a", "-E"],
-    ]
-
-    private static func waits(_ command: [String]) -> String? {
-        var words = command[...]
-        let isAside = { (word: String) in word.contains(/^([A-Za-z_]\w*=|-|\d+(\.\d+)?[smhd]?$|\{\}$)/) }
-        while let first = words.first {
-            if first.prefixMatch(of: /[A-Za-z_]\w*=/) != nil {
-                words = words.dropFirst()
-            } else if let valued = wrappers[first] {
-                words = words.dropFirst()
-                while let option = words.first, isAside(option) { words = words.dropFirst(valued.contains(option) ? 2 : 1) }
-            } else { break }
-        }
-        guard let first = words.first else { return nil }
-        let rest = Array(words.dropFirst())
-        if first == "find", let run = rest.firstIndex(where: { ["-exec", "-execdir", "-ok"].contains($0) }) {
-            return waits(Array(rest[(run + 1)...]))
-        }
-        if ["npm", "pnpm", "yarn", "bun"].contains(first), ["dlx", "x", "exec"].contains(rest.first ?? "") {
-            return waits(["npx"] + rest.dropFirst())
-        }
-        return waits(program: first, rest)
-    }
-
-    private static func waits(program: String, _ arguments: [String]) -> String? {
-        let name = (program as NSString).lastPathComponent
-        let plain = arguments.filter { !$0.hasPrefix("-") }
-        switch name {
-        case "git":
-            var rest = arguments[...]
-            while let option = rest.first, option.hasPrefix("-") {
-                rest = rest.dropFirst(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].contains(option) ? 2 : 1)
-            }
-            let what = rest.first ?? ""
-            let sends = ["push", "send-email"].contains(what) || (["lfs", "subtree"].contains(what) && rest.dropFirst().first == "push")
-            return sends ? "`git \(what)`" : nil
-        case "gh", "glab": return waits(host: name, arguments)
-        case "curl", "wget", "http", "https", "xh":
-            return isUpload(name, arguments) ? "sending data with `\(name)`" : nil
-        case "npm", "pnpm", "yarn", "bun", "cargo", "gem", "twine", "pod", "poetry", "uv", "docker", "podman", "helm":
-            let sending: Set = ["publish", "unpublish", "deprecate", "dist-tag", "push", "upload", "trunk", "login", "yank", "deploy"]
-            if plain.first.map(sending.contains) == true { return "`\(name) \(plain[0])`" }
-            return isRelease(plain.first == "run" ? plain.dropFirst().first : plain.first) ? "`\(name) \(plain.prefix(2).joined(separator: " "))`" : nil
-        case "make", "just", "task", "rake": return isRelease(plain.first) ? "`\(name) \(plain[0])`" : nil
-        case "vercel", "netlify", "wrangler", "firebase", "fly", "flyctl", "heroku", "railway", "render", "surge", "eas",
-            "gh-pages", "supabase", "gcloud", "aws", "az", "kubectl", "terraform", "pulumi", "doctl":
-            let isLocal = plain.first == "dev" || (plain.isEmpty && ["--version", "-v", "--help"].contains(arguments.first ?? ""))
-            return isLocal ? nil : "`\(name)`"
-        case "rsync": return plain.contains { $0.contains(":") } ? "`rsync` to another computer" : nil
-        case "ssh", "scp", "sftp", "ftp", "telnet", "nc", "ncat", "socat", "mail", "mailx", "sendmail", "mutt", "msmtp":
-            return "`\(name)`"
-        case "osascript", "automator", "shortcuts", "open", "cliclick", "pbcopy", "launchctl", "crontab", "at", "pkill",
-            "killall", "shutdown", "reboot", "sudo", "su", "security":
-            return "`\(name)`, which reaches past this session,"
-        case "defaults": return plain.first == "read" ? nil : "`defaults \(plain.first ?? "")`"
-        case "brew": return ["list", "info", "search", "config", "deps"].contains(plain.first ?? "list") ? nil : "`brew \(plain[0])`"
-        case "claude", "claude-fw", "codex", "gemini", "cursor-agent", "aider", "opencode", "deepseek", "goose", "amp":
-            return "another agent (`crew helper` starts one that keeps to the same rules), which"
-        default: return nil
-        }
-    }
-
-    /// A project's own script that puts something out, going by its name.
-    private static func isRelease(_ script: String?) -> Bool {
-        script?.contains(/^(deploy|release|publish)(?![A-Za-z0-9])/) == true
-    }
-
-    /// GitHub's and GitLab's commands. Anything but looking waits.
-    private static func waits(host: String, _ arguments: [String]) -> String? {
-        var rest = arguments[...]
-        while let option = rest.first, option.hasPrefix("-") { rest = rest.dropFirst(["-R", "--repo"].contains(option) ? 2 : 1) }
-        guard let area = rest.first else { return nil }
-        let options = Array(rest.dropFirst())
-        let verb = options.first { !$0.hasPrefix("-") }
-        switch area {
-        case "search", "status", "help", "version", "completion": return nil
-        case "browse": return "`\(host) browse`"
-        case "api":
-            let isQuery = options.contains("graphql") && !options.contains { $0.contains("mutation") }
-            for (index, option) in options.enumerated() {
-                guard let match = option.wholeMatch(of: /(?:-X|--method)=?(\w*)/) else { continue }
-                let method = match.output.1.isEmpty ? options.dropFirst(index + 1).first ?? "" : String(match.output.1)
-                return method.uppercased() == "GET" || isQuery ? nil : "`\(host) api` with \(method.uppercased())"
-            }
-            let sends = options.contains { $0.prefixMatch(of: /-[fF]|--(raw-)?field|--input/) != nil }
-            return sends && !isQuery ? "sending data with `\(host) api`" : nil
-        default:
-            let looks: Set = ["view", "list", "ls", "diff", "checks", "status", "clone", "download", "watch", "checkout", "develop", "get"]
-            return verb.map(looks.contains) ?? true ? nil : "`\(host) \(area) \(verb ?? "")`"
-        }
-    }
-
-    private static func isUpload(_ program: String, _ arguments: [String]) -> Bool {
-        // A server on this Mac is the round's own.
-        let addresses = arguments.filter { $0.contains("://") || $0.prefixMatch(of: /localhost|127\.0\.0\.1/) != nil }
-        if !addresses.isEmpty, addresses.allSatisfy({ $0.contains(/^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])([:\/]|$)/) }) { return false }
-        for (index, argument) in arguments.enumerated() {
-            if program == "curl", argument.contains(/^-[a-zA-Z]*[dFT]/) { return true }
-            if argument.contains(/^--(data|form|upload-file|json|post-data|post-file|body-data|body-file)([-=]|$)/) { return true }
-            if let match = argument.wholeMatch(of: /(?:-[a-zA-Z]*X|--request|--method)=?(\w*)/) {
-                let method = match.output.1.isEmpty ? arguments.dropFirst(index + 1).first ?? "" : String(match.output.1)
-                if !["GET", "HEAD", "OPTIONS"].contains(method.uppercased()) { return true }
-            }
-        }
-        // HTTPie takes the method, or the data, as plain words.
-        return ["http", "https", "xh"].contains(program) && arguments.contains { ["POST", "PUT", "PATCH", "DELETE"].contains($0) || $0.contains(/^\w+:?=/) }
+        let first = words.drop { $0 == "execute" }.first { readingVerbs.contains($0) || writingWords.contains($0) }
+        return first.map(readingVerbs.contains) ?? words.last.map(readingNouns.contains) ?? false
     }
 }

@@ -63,17 +63,23 @@ struct JobCommandTests {
     @Test("Whose words a prompt is decides what it can lead to")
     func voices() {
         typealias Launcher = AgentLauncher
-        #expect(Launcher.voice(of: "yes to 1") == .user && Launcher.voice(of: nil) == .user)
-        #expect(Launcher.voice(of: Launcher.directionsChanged) == .user, "saving them is the user's own doing")
-        #expect(Launcher.voice(of: Launcher.passedOn("yes")) == .frontDesk)
-        #expect(Launcher.voice(of: Launcher.approved("yes to 1", said: nil)) == .approval)
+        for (isTyped, voice) in [(true, Launcher.Voice.user), (false, .app)] {
+            #expect(Launcher.voice(of: "yes to 1", isTyped: isTyped) == voice && Launcher.voice(of: nil, isTyped: isTyped) == voice)
+            #expect(Launcher.voice(of: Launcher.directionsChanged, isTyped: isTyped) == .user, "saving them is the user's own doing")
+            #expect(Launcher.voice(of: Launcher.passedOn("yes"), isTyped: isTyped) == .frontDesk)
+            #expect(Launcher.voice(of: Launcher.approved("yes to 1", said: nil), isTyped: isTyped) == .approval)
+        }
         for text in [
             Launcher.hasReport("Team asks", session: "1a2b"), Launcher.hasResult("Team asks", result: "Posted"), Launcher.reminds("Call"), Launcher.carriesOn,
-            Launcher.isStuck("Team asks", on: "Wants to run a command"),
+            Launcher.isStuck("Team asks", on: "Wants to run a command"), Launcher.hasFailed("Team asks", "Overloaded", session: "1a2b", next: "today at 14:00"),
             Launcher.roundTask(for: Job(name: "Team asks", task: "Read")), Launcher.helperTask("Read it", from: "x", in: .copy),
-        ] { #expect(Launcher.voice(of: text) == .app, "\(text.prefix(60))") }
+        ] { #expect(Launcher.voice(of: text, isTyped: true) == .app, "\(text.prefix(60))") }
         // Longer, and Claude would mark them as pasted from somewhere else.
-        for text in [Launcher.hasReport("Team asks", session: "1a2b"), Launcher.carriesOn, Launcher.directionsChanged, Launcher.reminds(String(repeating: "x", count: 900))] {
+        let long = String(repeating: "x", count: 900)
+        for text in [
+            Launcher.hasReport("Team asks", session: "1a2b"), Launcher.carriesOn, Launcher.directionsChanged, Launcher.reminds(long),
+            Launcher.hasFailed("Team asks", long, session: "1a2b", next: nil),
+        ] {
             #expect(text.count < 600 && !text.contains("\n"), "\(text.count)")
         }
     }

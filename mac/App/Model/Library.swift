@@ -182,6 +182,9 @@ final class Library {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.settleWaiting() } }
+        NotificationCenter.default.addObserver(
+            forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.retimeJobs() } }
         housekeeping = Task { [weak self] in await self?.keepHouse() }
         Task { for project in projects { await Copies.prune(project) } }
     }
@@ -252,6 +255,7 @@ final class Library {
             sessions[looked]?.seen()
             sessions[looked]?.touched()
         }
+        noticeLook(at: idea.id)
         if !byClicking { gridReveal = idea.id.uuidString }
         rememberView()
     }
@@ -1134,7 +1138,7 @@ final class Library {
     private func makeSession(for idea: Idea) -> IdeaSession {
         let session = IdeaSession(idea: idea)
         session.onSave = { [weak self] in self?.scheduleSave() }
-        session.onStatusChange = { [weak self] in self?.statusChanged(session) }
+        session.onStatusChange = { [weak self] in self?.statusChanged(session, from: $0) }
         session.onRequestChange = { [weak self] in self?.requestChanged(session) }
         session.onConversationCleared = { [weak self] in self?.conversationCleared(idea.id) }
         session.onClear = { [weak self] in
@@ -1144,6 +1148,7 @@ final class Library {
         }
         session.onClaudeSubmit = { [weak self] in self?.followName(idea.id) }
         session.onWake = { [weak self] in self?.wake(idea.id) }
+        session.onExit = { [weak self] in self?.noticeExit(of: idea.id) }
         sessions[idea.id] = session
         return session
     }
@@ -1166,10 +1171,10 @@ final class Library {
     }
 
     /// The Dock badge counts ideas that need you.
-    private func statusChanged(_ session: IdeaSession) {
+    private func statusChanged(_ session: IdeaSession, from before: IdeaStatus) {
         updateBadge()
         // When its agent last did something, which is the order search lists sessions in.
-        if session.status != .idle { updateIdea(session.ideaID) { $0.lastActiveAt = .now } }
+        if session.status != .idle || before == .working { updateIdea(session.ideaID) { $0.lastActiveAt = .now } }
         if session.status == .working, NSApp.isActive { notifier.askPermission() }
         // Claude has its title by the end of the first turn, however long it took to write.
         if session.status != .working {
@@ -1214,6 +1219,7 @@ final class Library {
             notice = Notice(message: String(localized: "Your answer wasn't sent, because “\(title)” has moved on: \(reply)"))
             return
         }
+        session.hasBeenTypedIn = true
         session.answer(reply)
     }
 

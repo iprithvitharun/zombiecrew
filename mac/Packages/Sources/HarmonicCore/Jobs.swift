@@ -73,6 +73,14 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
     public var round: UUID?
     /// What that round has for the user, until they've answered.
     public var report: String?
+    /// When that came. It's kept while the round does what they answered.
+    public var reportedAt: Date?
+    /// When they could first have read it. What they said before that is no answer to it.
+    public var shownAt: Date?
+    /// The user asked for that round, so they hear how it went, also when it found nothing.
+    public var isAskedFor: Bool?
+    /// The user stopped that round, so the app doesn't start it again by itself.
+    public var wasStopped: Bool?
     /// How the last round ended, in its own words.
     public var result: String?
     public var createdAt: Date
@@ -89,6 +97,12 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
         self.isReminder = isReminder ? true : nil
         self.createdAt = createdAt
     }
+
+    /// Its round is doing what the user said to its report.
+    public var isAnswered: Bool { reportedAt != nil && report == nil }
+
+    /// Nothing waits for the user any more.
+    public mutating func forgetReport() { (report, reportedAt, shownAt) = (nil, nil, nil) }
 
     public static let longestName = 40
 

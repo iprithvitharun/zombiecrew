@@ -407,6 +407,9 @@ public struct ControlRequest: Equatable, Sendable {
     /// Set when the request can't be run as sent, such as one that's too long: the reply says why.
     public let problem: String?
 
+    /// It's from a hook, before a job's round uses a tool.
+    public var isGuard: Bool { arguments.first == "guard" }
+
     static let maxBytes = 64 * 1024
     /// What a tool is about to do comes whole, with the file it writes.
     static let maxPayload = 4 * 1024 * 1024

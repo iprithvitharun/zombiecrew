@@ -33,20 +33,20 @@ struct JobsTests {
         #expect(once.next(after: date("2026-12-28 18:00")) == nil)
     }
 
-    @Test("When the clocks change, a time that's skipped comes an hour later, and none comes twice")
-    func clockChange() {
-        var london = Calendar(identifier: .gregorian)
-        london.timeZone = TimeZone(identifier: "Europe/London")!
-        let nightly = JobSchedule.weekly(days: JobSchedule.everyDay, times: [90])
-        var at = ISO8601DateFormatter().date(from: "2027-03-27T12:00:00Z")!
-        var hours: [Double] = []
-        for _ in 0..<3 {
-            let next = nightly.next(after: at, calendar: london)!
-            hours.append(next.timeIntervalSince(at) / 3600)
-            at = next
+    @Test("When the clocks change, a time that's skipped comes an hour later, and none comes twice", arguments: [
+        "Europe/London", "America/Los_Angeles",
+    ])
+    func clockChange(zone: String) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: zone)!
+        for time in [60, 90, 120, 150] {
+            let nightly = JobSchedule.weekly(days: JobSchedule.everyDay, times: [time])
+            var at = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+            for day in 1...365 {
+                at = nightly.next(after: at, calendar: calendar)!
+                #expect(calendar.dayOfYear(of: at) == day, "\(time / 60):\(time % 60) on \(at)")
+            }
         }
-        #expect(hours[0] == 13 || hours[0] == 13.5, "28 March has no 01:30, so it's 02:00 or 02:30")
-        #expect(hours.allSatisfy { $0 > 12 && $0 < 25 })
     }
 
     @Test("A schedule reads as you'd say it")
@@ -90,4 +90,8 @@ struct JobsTests {
         let old = try LibraryFile.decode(Data(#"{"schemaVersion":1,"projects":[]}"#.utf8))
         #expect(old.jobs.isEmpty && old.directions.isEmpty && old.closed.isEmpty)
     }
+}
+
+private extension Calendar {
+    func dayOfYear(of date: Date) -> Int { ordinality(of: .day, in: .year, for: date)! }
 }

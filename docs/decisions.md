@@ -752,7 +752,7 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 **D60 · Front desk** (28 Dec 2026, extends D31)
 - **Decision:**
   - One Claude session knows all the others. Ask it what needs you, answer several sessions in one message, give it new work, or have it wake a session. It has its own row at the top of the sidebar and ⌘0, and it's on the phone like any session with Remote Control.
-  - It never sleeps, and starts first when the app opens. So its reminders fire, and there's always one session the phone can reach.
+  - It never sleeps, starts first when the app opens, and starts again if its agent closes. So its reminders fire, and there's always one session the phone can reach.
   - Only the front desk can say something to another session (`crew tell`) or wait for what one says (`crew hear`). Any session can see what waits, wake one or reopen a closed one.
   - What it passes on is marked "From the user, through the front desk", and a notice in the app says what went where.
   - It passes on what you said and nothing else. It can't answer a permission or a choice Claude Code shows: those stay in the session.
@@ -777,7 +777,9 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - The app keeps the times, not the conversation. One that passed while the Mac slept is made up for once.
   - Each time a job runs is a round: a new session, listed under Front Desk, which reads the job's notes and your directions, works, saves its notes and closes. It either brings you a report or says that nothing needs you.
   - There's one round of a job at a time. While a report waits for you there's no next one, so nothing piles up. Two rounds at most work at once.
-  - A report comes through the front desk, on the phone too. Your answer goes back to the round that wrote it.
+  - A report comes through the front desk, on the phone too. Your answer goes back to the round that wrote it. The report stays until then: neither news in that session nor a question you type about it takes it away.
+  - An error that ends a round is told, and the next round takes its place. If it was doing what you had said yes to, it comes back as a report, because some of it may be done. A round you stop with Esc stays stopped, and makes way for the next one.
+  - A round you asked for tells you how it went, also when there's nothing for you to do. One that ran at its time only speaks up when there is.
 - **Why:** answering is quick, but someone has to notice there's something to answer. Prithvi asked for a front desk that looks for work, gets it ready and waits for a yes, for any team and any kind of work.
 - **How:** `Job` and its schedule are in `library.json`. `crew job`, `crew jobs` and `crew remind` are the front desk's, `crew ready` and `crew finished` a round's. A round's last message is its report, so nothing is written twice. A job's folder is `~/ZombieCrew/Front Desk/<job>`, with its `Notes.md`.
 - **Reaching the phone:** Claude holds a notification back for a minute after anything was typed in its session, and for as long as its terminal has the keyboard. What the app types counts too (tested 28 Dec). So the front desk runs `crew notify` first, which waits for that, and stays quiet if you're there.
@@ -786,12 +788,18 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 
 **D63 · Nothing goes out without a yes** (28 Dec 2026)
 - **Decision:** a round can read anything and prepare anything on the Mac. Sending, posting, pushing, publishing, and clicking or typing in the browser wait for your yes. The app holds the lock, not the instructions.
-  - A yes counts when you say it to the front desk, which passes it on with `crew approve`, or type it in the round yourself. It holds for that turn only.
+  - A yes counts when you say it to the front desk, which passes it on with `crew approve`, or type it in the round yourself. It has to come after the report has been shown: one you gave to something else doesn't count.
+  - It holds for that turn, and for what the turn starts, such as a deploy that goes on by itself. The next report ends it.
   - A helper of a round has the same lock. A lock on the tile shows it.
   - The front desk can only look until you speak: news from the app or from a session never lets it say yes, pass something on or start anything.
-- **How:** a round starts with a settings file whose `PreToolUse` hook asks the app about every tool that isn't known to only read. `RoundGuard` answers, and no answer counts as a no. Who's speaking comes from the words the app puts before its own messages (`AgentLauncher.Voice`).
-- **What it doesn't cover:** a script can reach the network in ways its command doesn't show. The round is told the rule, and Claude's own permissions still apply. Links it opens are requests too.
-- **Rejected:** instructions alone. Claude's sandbox, for now: it would hold scripts too, but it breaks many build and test tools.
+- **How:** a round starts with a settings file whose `PreToolUse` hook asks the app about every tool that isn't known to only read. `RoundGuard` answers, and no answer counts as a no, running out of time too (`onFailure`, Claude Code 2.1.295).
+  - A program has to be known to stay on this Mac (`ShellGuard`), because a list of those that send would always miss some. It goes by what a command does, wherever the word is that says so: `npx wrangler@latest deploy` and `npm --prefix site run deploy` wait, and `vercel logs` doesn't. The project's own scripts are read before they run. A database migration waits unless it only plans.
+  - Off limits are the files that say what a round may do, and what runs later without one: the app's own, Claude's settings, Git hooks, login items and hidden files in your home folder.
+  - A prompt is yours if you typed in that terminal since the last one, answered from a notification, or can type to it from your phone (`AgentLauncher.voice(of:isTyped:)`). The app marks its own. Claude is prompted by other things too, and they don't sign: a background command that ended, a timer, another session, a usage limit that reset (tested 28 Dec). That's also why rounds and the front desk can't set timers of their own.
+  - `TurnVoice` follows whose words each turn acts on. What you type while Claude works counts once Claude has read it, which is after its next tool. If there's none, it begins a turn that no hook announces. An agent Claude started goes by the turn that started it: its tools carry the ID of whatever turn is on (both tested 29 Dec, 2.1.358).
+- **What it doesn't cover:** code can send something in ways that reading it doesn't show. The round is told the rule, and Claude's own permissions still apply. Links it opens are requests too.
+- **What it costs:** some harmless commands wait too, such as `git push --dry-run`. Of 34,000 real ones, 6% would: mostly pushes, requests that send, other agents, and commands that open or stop other apps.
+- **Rejected:** instructions alone. A list of commands that send. Claude's sandbox, for now: it would hold scripts too, but `gh`, Swift and Xcode builds, a hidden Chrome and Docker don't work in it.
 
 **D64 · The front desk starts afresh every day** (28 Dec 2026)
 - **Decision:** once a day, when it has been quiet for 3 hours and nothing waits, the front desk begins a new conversation. What it knows is in the app, your directions and its `Notes.md`.

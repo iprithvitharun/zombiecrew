@@ -69,7 +69,7 @@ struct HookTests {
             #expect(try notified(type) == nil, "\(type)")
         }
         #expect(try notified("idle_prompt") == .atPrompt)
-        #expect(try notified("quota_auto_resume_fired") == .working(byUser: false))
+        #expect(try notified("quota_auto_resume_fired") == .goesOn)
         // Claude Code from before notifications had types.
         #expect(try kind("notification", #"{"message":"Claude is waiting for your input"}"#) == .atPrompt)
         #expect(try kind("notification", #"{"message":"Claude needs your permission"}"#)

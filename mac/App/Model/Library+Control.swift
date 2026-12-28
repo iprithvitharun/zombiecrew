@@ -18,13 +18,20 @@ extension Library {
         }
         let requests = paths.requests
         requestsTask = Task { [weak self] in
+            var last: Task<Void, Never>?
             for await files in FolderWatcher.changes(in: requests) {
                 for file in files {
                     // Read off the main actor: whatever is in the folder, the app never waits on it.
                     guard let request = await Task.detached(operation: { ControlRequest.take(file) }).value else {
                         continue
                     }
-                    await self?.answer(request)
+                    // One after another, some take seconds. A round asks before each tool, and gives up after 15.
+                    let before = request.isGuard ? nil : last
+                    let answering = Task {
+                        await before?.value
+                        await self?.answer(request)
+                    }
+                    if !request.isGuard { last = answering }
                 }
             }
         }
@@ -63,7 +70,7 @@ extension Library {
         case .addProject(let path):
             return try await addProject(at: path, from: directory)
         case .waiting: return waitingList(for: caller)
-        case .read(let reference): return try await lastExchange(of: try session(reference, caller: caller))
+        case .read(let reference): return try await lastExchange(of: try session(reference, caller: caller), for: caller)
         case .wake(let reference): return try wakeInBackground(try session(reference, caller: caller))
         case .tell(let reference, let message):
             return try await tell(try session(reference, caller: caller), message, from: caller)
@@ -81,7 +88,7 @@ extension Library {
             return try await approve(try session(reference, caller: caller), message, from: caller)
         case .ready: return try ready(caller)
         case .finished(let result): return try finished(result, from: caller)
-        case .mayUse(let payload): return try mayUse(payload, in: caller)
+        case .mayUse(let payload): return try await mayUse(payload, in: caller)
         case .freeComputer(let request):
             return await freeComputer(request, for: caller).reply(to: request.event)
         }
@@ -98,7 +105,8 @@ extension Library {
         if isLocked(caller) {
             throw ControlError("Not yet: that has to wait until the user says yes. Put it in your report.")
         }
-        if caller.isFrontDesk == true, sessions[caller.id]?.voice != .user {
+        // What a session told it isn't the user's word, even when they had asked for it.
+        if caller.isFrontDesk == true, let desk = sessions[caller.id], desk.voice != .user || desk.turns.isOnNews {
             throw ControlError("The user hasn't said so. Tell them what you'd do, and do it when they answer.")
         }
     }
