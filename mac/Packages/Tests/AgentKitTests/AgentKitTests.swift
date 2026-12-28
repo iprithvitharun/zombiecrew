@@ -304,7 +304,7 @@ struct HookTests {
         let allowed = (try JSONSerialization.jsonObject(with: data) as? [String: Any])
             .flatMap { $0["permissions"] as? [String: Any] }?["allow"] as? [String]
         #expect(allowed == [
-                "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
+                "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)", "Bash(crew waiting)", "Bash(crew closed)",
                 "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
             ], "only reading")
     }

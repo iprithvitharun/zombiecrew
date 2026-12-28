@@ -191,6 +191,11 @@ public actor ClaudeConversationIndex {
         transcriptFiles()[id].map { Self.isFiled($0, under: folder) } ?? false
     }
 
+    /// The end of a conversation, whether or not it's open (D60).
+    public func lastExchange(of id: String) -> (asked: String?, said: String?) {
+        transcriptFiles()[id].map(ClaudeTranscript.lastExchange(in:)) ?? (nil, nil)
+    }
+
     /// Where each of these conversations did its work, in the order it happened.
     public nonisolated func work(of ids: Set<String>) async -> [String: [HookEvent.Work]] {
         let files = await transcriptFiles().filter { ids.contains($0.key) }

@@ -15,8 +15,14 @@ struct Sidebar: View {
 
     var body: some View {
         List(selection: selection) {
+            if library.frontDesk != nil || library.startableAgents.contains(.claude) {
+                ScopeRow("Front Desk", symbol: "headset", count: 0)
+                    .tag(Row.scope(.frontDesk))
+                    .help("One session that knows all the others. Ask it what needs you, answer them, or give it something new, also from your phone.")
+            }
             ScopeRow(
-                "All Sessions", symbol: "square.grid.2x2", count: library.projects.reduce(0) { $0 + $1.ideas.count }
+                "All Sessions", symbol: "square.grid.2x2",
+                count: library.projects.reduce(0) { $0 + $1.ideas.count { $0.isFrontDesk != true } }
             )
             .tag(Row.scope(.all))
             if !library.pinnedIdeas.isEmpty || library.scope == .pinned {
@@ -53,7 +59,7 @@ struct Sidebar: View {
     @ViewBuilder private func rows(for project: Project) -> some View {
         ProjectRow(project: project)
             .tag(Row.scope(.project(project.id)))
-        ForEach(project.ideas) { idea in
+        ForEach(project.ideas.filter { $0.isFrontDesk != true }) { idea in
             SessionRow(idea: idea)
                 .tag(Row.session(idea.id))
         }
@@ -63,11 +69,14 @@ struct Sidebar: View {
     private var selection: Binding<Row?> {
         Binding(
             get: {
-                if library.layout == .focus, let idea = library.selectedIdea { return .session(idea.id) }
+                if library.layout == .focus, library.scope != .frontDesk, let idea = library.selectedIdea {
+                    return .session(idea.id)
+                }
                 return library.scope.map(Row.scope)
             },
             set: { row in
                 switch row {
+                case .scope(.frontDesk): library.openFrontDesk()
                 case .scope(let scope): library.showAll(in: scope)
                 case .session(let id):
                     if let idea = library.idea(id) { library.open(idea) }

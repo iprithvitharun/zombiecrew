@@ -14,7 +14,7 @@ extension Library {
     }
 
     private func canSleep(_ ideaID: UUID) -> Bool {
-        guard let idea = idea(ideaID), idea.pinnedAt == nil, sessions[ideaID]?.canSleep == true else { return false }
+        guard let idea = idea(ideaID), idea.pinnedAt == nil, idea.isFrontDesk != true, idea.messages?.isEmpty != false, sessions[ideaID]?.canSleep == true else { return false }
         // A change to Remote Control is waiting to be typed in, or a server would stop with it.
         return !remoteControlWaiting.contains(ideaID) && switchingRemoteControl[ideaID] == nil
             && !servers.contains { $0.sessionID == ideaID && $0.needsItsAgent }
@@ -68,19 +68,13 @@ extension Library {
         if session.isAsleep {
             if layout == .focus { wake(idea.id) }
         } else if !session.hasRun {
-            if let sleepsAfter, layout != .focus, idea.pinnedAt == nil, session.openQuestion == nil,
+            if let sleepsAfter, layout != .focus, idea.pinnedAt == nil, idea.messages?.isEmpty != false, session.openQuestion == nil,
                 !session.hasWakeUp, idea.agent != .deepseek, idea.lastUsed.timeIntervalSinceNow < -sleepsAfter
             {
                 session.startAsleep()
             }
             if !session.isAsleep { activate(idea) }
         }
-    }
-
-    /// What a session scheduled only wakes it while its agent runs, so those start with the app, on screen
-    /// or not.
-    private func startWhatHasAWakeUp() {
-        for idea in projects.flatMap(\.ideas) where sessions[idea.id]?.hasWakeUp == true { activate(idea) }
     }
 
     func wake(_ ideaID: UUID) {
@@ -93,7 +87,7 @@ extension Library {
 
     /// While the app is open: looks for servers, often while you're here, and puts idle sessions to sleep.
     func keepHouse() async {
-        startWhatHasAWakeUp()
+        await startWhatShouldBeAwake()
         await search.loadPrompts()
         var looks = 0
         while !Task.isCancelled {
@@ -101,6 +95,7 @@ extension Library {
             looks += 1
             closeFinishedHelpers()
             sleepWhatIsIdle()
+            for idea in projects.flatMap(\.ideas) { passOn(idea.id) }
             try? await Task.sleep(for: .seconds(min(60, max(2, (sleepsAfter ?? 3600) / 4))))
         }
     }

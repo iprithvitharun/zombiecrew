@@ -43,6 +43,7 @@
     <a href="#memory">Sleep and servers</a>
     <a href="#long">Long conversations</a>
     <a href="#remote">Remote Control</a>
+    <a href="#front-desk">Front Desk</a>
     <a href="#closing">Closing and reopening</a>
     <a href="#voice">Talk to it</a>
     <a href="#command">The crew command</a>
@@ -135,12 +136,12 @@
 
     <section id="memory">
       <h2>Sleep and servers</h2>
-      <p>A session that has been idle for 3 hours sleeps: its agent stops, which frees its memory. The tile stays, and says what you last asked. Click it or press a key, and the conversation carries on.</p>
+      <p>A session that has been idle for a day sleeps: its agent stops, which frees its memory. The tile stays, and says what you last asked. Click it or press a key, and the conversation carries on.</p>
       <ul>
         <li>Change the time in Settings, or choose <strong>Put Idle Sessions to Sleep</strong> from the Session menu to do it now.</li>
         <li>A session stays awake while it's pinned, has a question or a draft, or has something running.</li>
         <li>A session that has scheduled a wake-up stays awake too, and starts again by itself when ZombieCrew reopens. The exception is a <code>/loop</code> that picks its own times: start that again yourself.</li>
-        <li>A sleeping session can't be opened from your phone. Pin the ones you want there.</li>
+        <li>A sleeping session can't be opened from your phone. Ask the <a href="#front-desk">front desk</a> to wake it, or pin the ones you always want there.</li>
       </ul>
       <p>Servers your sessions started are listed at the bottom of the sidebar, with the memory they use, even after their session is closed. Open one in your browser, or stop it. A session with a server also shows its port in its header.</p>
     </section>
@@ -162,6 +163,19 @@
         <li>It's on by default for new Claude sessions. Change that in Settings with <strong>Open Claude sessions from your phone</strong>.</li>
         <li>Switch it for one session with the phone button in its tile, or in the Session menu. The button is lit while it's on.</li>
       </ul>
+    </section>
+
+    <section id="front-desk">
+      <h2>Front Desk</h2>
+      <p>One Claude session that knows all the others, so you can run them from one conversation. It's at the top of the sidebar, or press <kbd>⌘0</kbd>. With Remote Control on, it's in the Claude app on your phone too, and it never sleeps.</p>
+      <ul>
+        <li><strong>"What needs me?"</strong> lists every session that waits for you, and what it asks.</li>
+        <li><strong>"Yes to the first, and tell the second one to use Android."</strong> It passes your answers on, and says what went where. A sleeping session wakes up for it, and a busy one gets it when it's free.</li>
+        <li><strong>"Start something new: compare these two hotels."</strong> The task gets its own session.</li>
+        <li><strong>"Tell me when the video is done."</strong> You hear from the front desk when that session finishes.</li>
+        <li><strong>"I want to open the invoice one."</strong> It wakes the session, or reopens it if you closed it, so you can open it on your phone.</li>
+      </ul>
+      <p>It only passes on what you say. When a session asks for a permission, only you can answer, in that session.</p>
     </section>
 
     <section id="closing">
@@ -195,11 +209,15 @@
 <span class="p">$</span> crew new --quick --agent codex "TASK"
 <span class="p">$</span> crew helper "TASK"          <span class="dim"># a session that reports back and closes</span>
 <span class="p">$</span> crew close SESSION          <span class="dim"># a helper this session started</span>
+<span class="p">$</span> crew waiting                 <span class="dim"># what needs you, across every session</span>
+<span class="p">$</span> crew read SESSION           <span class="dim"># the end of its conversation</span>
+<span class="p">$</span> crew wake SESSION           <span class="dim"># start a sleeping one</span>
+<span class="p">$</span> crew closed                  <span class="dim"># and crew reopen SESSION</span>
 <span class="p">$</span> crew pin SESSION            <span class="dim"># and unpin</span>
 <span class="p">$</span> crew remote-control SESSION on|off
 <span class="p">$</span> crew add-project FOLDER</code></pre>
       </div>
-      <p>There's no command to close any other session, keep one, type into one, remove a project or change Settings: those stay with you. ZombieCrew starts at most five sessions a minute this way, and a session started by an agent never takes your keyboard.</p>
+      <p>There's no command to close any other session, keep one, remove a project or change Settings: those stay with you. Only the <a href="#front-desk">front desk</a> can say something to another session. ZombieCrew starts at most five sessions a minute this way, and a session started by an agent never takes your keyboard.</p>
       <p class="tip">Claude is told about the command when a session starts. Codex and DeepSeek can use it too, when you ask them to. The old name, <code>harmonic</code>, still works.</p>
     </section>
 
@@ -220,6 +238,7 @@
         <thead><tr><th scope="col">Keys</th><th scope="col">What it does</th></tr></thead>
         <tbody>
           <tr><td><kbd>⌘T</kbd></td><td>New session</td></tr>
+          <tr><td><kbd>⌘0</kbd></td><td>Front Desk</td></tr>
           <tr><td><kbd>⌘N</kbd></td><td>New session without a project</td></tr>
           <tr><td><kbd>⇧⌘T</kbd></td><td>Reopen the last closed session</td></tr>
           <tr><td><kbd>⌘O</kbd></td><td>Open a folder</td></tr>

@@ -103,7 +103,7 @@ extension Library {
     /// Where a session can be moved from its menu: any project but its own, and out of a project it only
     /// works on. A copy stays with the project it's a copy of.
     func destinations(for idea: Idea) -> [Project] {
-        guard idea.isInPlace, let project = project(containing: idea.id) else { return [] }
+        guard idea.isInPlace, idea.isFrontDesk != true, let project = project(containing: idea.id) else { return [] }
         let others = openProjects.filter { $0.id != project.id }
         let isAtHome = WorkFolder.contains(project.path, idea.copyPath)
         return others + (project.kind == .quick || isAtHome ? [] : [quickProject].compactMap(\.self))

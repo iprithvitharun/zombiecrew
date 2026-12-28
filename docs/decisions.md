@@ -713,14 +713,14 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 
 **D56 · Idle sessions sleep, and servers are listed** (25 Dec 2026)
 - **Decision:**
-  - A session idle for 3 hours stops its agent. Its tile says Asleep and what you last asked. A click or a key brings the conversation back. Settings has 1, 3 or 8 hours, or Never.
+  - A session idle for a day stops its agent. Its tile says Asleep and what you last asked. A click or a key brings the conversation back. Settings has 1, 3, 8 or 24 hours, or Never. It was 3 hours until 28 Dec, which put sessions out of the phone's reach in the middle of a day out.
   - It stays awake if it's pinned, has a question, a draft, a server or anything else running, waits for a usage limit, or is the one you have open.
   - Sessions you haven't used for that long open asleep.
   - A session that has a wake-up scheduled never sleeps, and starts when the app opens, on screen or not. Claude brings its wake-ups back with a conversation, but fires them only while it runs. The app saves until when each session has one, as soon as it's set, so a crash in the middle of a turn doesn't lose it. A self-paced `/loop` doesn't come back: Claude drops it when it stops.
   - What sessions left listening on a port shows on their tile, and all of it at the bottom of the sidebar with its memory, to open or stop. Servers of closed sessions are listed too.
 - **Why:** memory. A Claude session holds 130 to 370 MB for as long as it's open. One session's dev servers held 1.4 GB, 20 hours after anyone looked at them.
 - **How:** everything an agent starts inherits its session's ID in the environment, so `Servers` finds a server even after its agent has gone, and can't touch anything else on the Mac. A look takes about 10 ms. Stopping sends SIGTERM to the server and what only started it, then SIGKILL after 3 seconds.
-- **What it costs:** a sleeping session can't be opened from the phone. Pin it to keep it there.
+- **What it costs:** a sleeping session can't be opened from the phone. The front desk can wake it from there (D60), or pin it to keep it there.
 - **Rejected:** stopping servers automatically. Only the user knows whether one is still looked at.
 
 **D57 · Helpers** (25 Dec 2026, extends D31)
@@ -748,3 +748,24 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Why:** Prithvi got a notification that began `cd ~/Documents/…; python3 - <<'P' p='notes/…`. It came with a description, which the app ignored.
 - **What it costs:** the description is Claude's word for what the command does. So a notification still can't allow anything. It opens the session, where the whole command is.
 - **Rejected:** asking Claude for descriptions in its instructions. In a test it gave one for all five commands with or without that.
+
+**D60 · Front desk** (28 Dec 2026, extends D31)
+- **Decision:**
+  - One Claude session knows all the others. Ask it what needs you, answer several sessions in one message, give it new work, or have it wake a session. It has its own row at the top of the sidebar and ⌘0, and it's on the phone like any session with Remote Control.
+  - It never sleeps, and starts first when the app opens. So its reminders fire, and there's always one session the phone can reach.
+  - Only the front desk can say something to another session (`crew tell`) or wait for what one says (`crew hear`). Any session can see what waits, wake one or reopen a closed one.
+  - What it passes on is marked "From the user, through the front desk", and a notice in the app says what went where.
+  - It passes on what you said and nothing else. It can't answer a permission or a choice Claude Code shows: those stay in the session.
+  - A session that's asleep starts with the message. One that's working, has a draft typed or waits for a usage limit gets it as soon as it can take it. The message is saved, so it survives closing the app.
+  - When the app opens, sessions used in the last day that have Remote Control start too, on screen or not.
+- **Why:** in two weeks, sessions stopped on a question about 375 times. A quarter waited over half an hour, and 103 needed six words or fewer. New work was typed into whichever session was at hand, which filled that conversation with something else.
+- **How:** nothing polls. The app hears from each session the moment something changes (D16), and the front desk asks the app only when you ask it. `crew hear` waits in the background, and Claude Code tells the front desk when it ends.
+- **What it costs:** one more session's memory, 130 to 370 MB. A message can't be taken back once a session has it. If the app closes while the front desk waits to hear, it has to be asked again.
+- **Rejected:** a separate app or a web address for giving out tasks. Claude's phone app is one already, and an address would be a way into the Mac for others. A front desk that looks at every session every few minutes: it costs usage and memory to find out what the app knows already. Letting every session talk to the others: one that misreads a web page could give orders to the rest.
+
+**D61 · Opens again by itself** (28 Dec 2026)
+- **Decision:** when the app closes without being quit, it opens again within a few seconds, in the background, and says so. On by default, with a switch in Settings. Not when it closed within a minute of opening, so a crash at launch can't go round for ever.
+- **Why:** sessions, wake-ups, the front desk and the phone all need the app open, and you may not be at the Mac.
+- **How:** a file holds the app's process ID while it runs, and quitting removes it. A small script outside the app looks every 5 seconds whether that process is there, and opens the app if it isn't but the file is.
+- **What it doesn't cover:** a restart of the Mac.
+- **Rejected:** a launch agent. It would show up in Login Items and need its own approval and removal.

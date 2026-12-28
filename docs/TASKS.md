@@ -202,6 +202,14 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [ ] A helper in its own copy with real Claude: tested with a stand-in. Prithvi's own app won't ask about trust, because the folder that holds the copies is trusted already
 - [ ] Live with it: are sessions filed right, and does Claude start helpers at the right moments?
 
+## Front desk (D60, D61)
+- [x] `crew waiting`, `read`, `wake`, `tell`, `hear`, `closed` and `reopen`, tested with real Claude in auto mode
+- [x] Messages wait for a busy session, and wake a sleeping one
+- [x] Sessions sleep after a day, and recent ones start with the app
+- [x] The app opens again after a crash
+- [ ] On the phone: does a session that was woken come back in the same place?
+- [ ] Live with it for a week: does it pass things on in the right words, to the right session?
+
 ## Checks before calling v1 done
 - [ ] Remote Control shows "<project> / <idea>" in claude.ai/code
 - [ ] Our hooks add to `~/.claude/settings.json` hooks rather than replacing them

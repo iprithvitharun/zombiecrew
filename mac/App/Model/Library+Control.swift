@@ -4,8 +4,8 @@ import HarmonicCore
 import Workspace
 
 /// The `crew` command in a session's terminal: an agent can list, start and organize sessions
-/// (D31), through the same code as the menus. It can't keep or type into a session, or close any but the
-/// helpers it started (D57). Any program
+/// (D31), through the same code as the menus. It can't keep a session, or close any but the helpers it
+/// started (D57), and only the front desk can say something to one (D60). Any program
 /// on the Mac can leave a request, so each one is checked here, whoever sent it.
 extension Library {
     /// The most sessions the command starts in a minute, so a runaway agent can't flood the app.
@@ -61,6 +61,15 @@ extension Library {
             return try await setRemoteControl(on, for: try session(reference, caller: caller), caller: caller)
         case .addProject(let path):
             return try await addProject(at: path, from: directory)
+        case .waiting: return waitingList(for: caller)
+        case .read(let reference): return try await lastExchange(of: try session(reference, caller: caller))
+        case .wake(let reference): return try wakeInBackground(try session(reference, caller: caller))
+        case .tell(let reference, let message):
+            return try await tell(try session(reference, caller: caller), message, from: caller)
+        case .hear(let reference): return try await hear(try session(reference, caller: caller), from: caller)
+        case .hearResult(let id): return try answer(toHearing: id, from: caller)
+        case .closed: return closedTable()
+        case .reopen(let reference): return try await reopenFromCommand(reference)
         case .freeComputer(let request):
             return await freeComputer(request, for: caller).reply(to: request.event)
         }
@@ -222,6 +231,7 @@ extension Library {
             let changing = remoteControlWaiting.contains(idea.id) || switchingRemoteControl[idea.id] != nil
             let remote = idea.agent == .claude ? (changing ? "turning \(state)" : state) : "-"
             var title = idea.id == caller.id ? "\(idea.title)  (this session)" : idea.title
+            if idea.isFrontDesk == true { title += "  (the front desk)" }
             if let parent = idea.helperOf { title += parent == caller.id ? "  (your helper)" : "  (a helper)" }
             table.append([
                 shortID(idea), status(of: idea), idea.agent.rawValue, remote, idea.pinnedAt == nil ? "no" : "yes",

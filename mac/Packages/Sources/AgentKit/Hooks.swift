@@ -352,7 +352,7 @@ public enum Helper {
             hooks[event]?.append(["matcher": "mcp__computer-use__.*", "hooks": [hook]])
         }
         let reading = [
-            "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)",
+            "Bash(crew sessions)", "Bash(crew projects)", "Bash(crew help)", "Bash(crew waiting)", "Bash(crew closed)",
             "Bash(harmonic sessions)", "Bash(harmonic projects)", "Bash(harmonic help)",
         ]
         var settings: [String: Any] = ["hooks": hooks, "permissions": ["allow": reading]]
@@ -425,25 +425,27 @@ public enum Helper {
           printf '%s\n' "${answer#*$'\n'}"
         }
 
-        # Starts a helper, then waits for it and prints its answer. An agent runs this in the background,
-        # and hears when it ends. Without an answer three times in a row, the app has gone.
-        helper() {
-          answer="$(control helper "$@")"; code=$?
+        # Starts a helper, or listens to a session (`$1`), then waits for it and prints its answer. An agent
+        # runs this in the background, and hears when it ends. Without an answer three times in a row, the app
+        # has gone.
+        await() {
+          kind="$1"
+          answer="$(control "$@")"; code=$?
           if [ $code -ne 0 ]; then printf '%s\n' "$answer"; exit $code; fi
           id="${answer%%$'\n'*}"
           printf '%s\n' "${answer#*$'\n'}"
           silent=0
           while sleep 3; do
-            answer="$(control helper-result "$id" 2>/dev/null)"; code=$?
+            answer="$(control "$kind-result" "$id" 2>/dev/null)"; code=$?
             if [ "$answer" = wait ]; then silent=0; continue; fi
             if [ -n "$answer" ]; then printf '\n%s\n' "$answer"; exit $code; fi
             silent=$((silent + 1))
-            if [ $silent -ge 3 ]; then echo "crew: the app stopped answering, so the helper's answer is only in its session." >&2; exit 1; fi
+            if [ $silent -ge 3 ]; then echo "crew: the app stopped answering, so the answer is only in that session." >&2; exit 1; fi
           done
         }
 
         # A task given as `-` is read from standard input, so it needs no quoting.
-        if [ "$1" = new ] || [ "$1" = helper ]; then
+        if [ "$1" = new ] || [ "$1" = helper ] || [ "$1" = tell ]; then
           words=()
           for word in "$@"; do
             [ "$word" = - ] && word="$(cat)"
@@ -464,10 +466,10 @@ public enum Helper {
             json="${@: -1}"
             printf '%s' "$json" | post codex
             [ $# -gt 2 ] && "${@:2:$#-2}" "$json" >/dev/null 2>&1 & ;;
-          sessions|projects|new|close|pin|unpin|remote-control|add-project)
+          sessions|projects|waiting|closed|read|wake|reopen|tell|new|close|pin|unpin|remote-control|add-project)
             control "$@" ;;
-          helper)
-            shift; helper "$@" ;;
+          helper|hear)
+            await "$@" ;;
           help|-h|--help)
             usage ;;
           *)

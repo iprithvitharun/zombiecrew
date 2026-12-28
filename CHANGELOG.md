@@ -2,6 +2,21 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## Unreleased
+
+### Front Desk
+
+- One session that knows all the others. Ask it what needs you, answer several sessions in one message, or give it something new to start. Find it at the top of the sidebar, or press **⌘0**.
+- It never sleeps, so it's always on your phone. From there it can wake a sleeping session or reopen a closed one.
+- Ask it to tell you when a session is done, or to remind you of something.
+- It only passes on what you say. Permissions still need you, in the session itself.
+
+### Always there
+
+- Sessions now sleep after a day, not 3 hours. You can change that in Settings.
+- Sessions you used in the last day start when ZombieCrew opens, so they're on your phone without a click on each.
+- If ZombieCrew closes unexpectedly, it opens again by itself.
+
 ## 0.3.0 · 27 Dec 2026
 
 ### Sessions file themselves

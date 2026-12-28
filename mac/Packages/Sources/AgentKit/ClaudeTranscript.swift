@@ -80,6 +80,31 @@ public enum ClaudeTranscript {
         return found
     }
 
+    /// The last thing the user asked, and the last thing Claude said, in full. Not what its own agents said,
+    /// nor the news Claude is prompted by, such as a command that ended (D60).
+    public static func lastExchange(in file: URL) -> (asked: String?, said: String?) {
+        guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return (nil, nil) }
+        let range = data.startIndex..<data.endIndex
+        func text(_ record: [String: Any], from type: String) -> String? {
+            guard record["type"] as? String == type, record["isSidechain"] as? Bool != true, record["isMeta"] as? Bool != true,
+                record["isCompactSummary"] as? Bool != true
+            else { return nil }
+            let content = (record["message"] as? [String: Any])?["content"]
+            let text =
+                content as? String
+                ?? (content as? [[String: Any]])?.filter { $0["type"] as? String == "text" }
+                .compactMap { $0["text"] as? String }.joined(separator: "\n\n")
+            let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let said = lastRecord(in: data, within: range, marker: #""assistant""#) { text($0, from: "assistant") }
+        let asked = lastRecord(in: data, within: range, marker: #""user""#) { record in
+            // Commands, their output and other news come in tags.
+            text(record, from: "user").flatMap { $0.hasPrefix("<") || $0.hasPrefix("[Request interrupted") ? nil : $0 }
+        }
+        return (asked, said)
+    }
+
     /// The session's name anywhere in `data`, such as the end of a transcript (D42).
     static func lastName(in data: Data) -> SessionName? {
         let data = Data(data)  // Indices from zero.

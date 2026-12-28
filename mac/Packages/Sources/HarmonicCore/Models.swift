@@ -68,6 +68,10 @@ public struct Idea: Codable, Hashable, Identifiable, Sendable {
     public var helperOf: UUID?
     /// The user chose where it's listed, so the app leaves it there.
     public var isPlacedByUser: Bool?
+    /// The one session that keeps track of the others and passes on what the user says (D60).
+    public var isFrontDesk: Bool?
+    /// What the front desk has for it, until it can take it.
+    public var messages: [String]?
     public var createdAt: Date
 
     public var isInPlace: Bool { inPlace == true }

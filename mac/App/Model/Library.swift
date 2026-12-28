@@ -36,6 +36,8 @@ struct SessionDraft: Equatable {
 
 /// What the sidebar has selected: the pinned sessions, every session, or one project's.
 enum Scope: Hashable {
+    /// The session that keeps track of the others (D60). It's only ever shown on its own.
+    case frontDesk
     case pinned
     case all
     case project(UUID)
@@ -69,6 +71,8 @@ final class Library {
     private(set) var hasDetectedAgents = false
     var layout = Layout.grid {
         didSet {
+            // Back from the front desk is back to every session.
+            if layout == .grid, scope == .frontDesk { scope = .all }
             if layout == .grid, oldValue != .grid, let idea = selectedIdea { gridReveal = idea.id.uuidString }
             rememberView()
         }
@@ -119,6 +123,8 @@ final class Library {
     var stoppingServers: Set<pid_t> = []
     /// Helpers whose answer a session still waits for, or that are about to close (D57).
     @ObservationIgnored var helpers: [UUID: HelperRun] = [:]
+    /// The sessions the front desk is waiting to hear from (D60).
+    @ObservationIgnored var heard: [String: HearRun] = [:]
     /// Sessions writing a note for the conversation that takes over (D58).
     var handovers: [UUID: HandoverRun] = [:]
     /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
@@ -175,10 +181,11 @@ final class Library {
     /// The ideas the main area shows: the pinned ones, every project's, or the selected project's.
     var ideasInScope: [Idea] {
         switch scope {
+        case .frontDesk: [frontDesk].compactMap(\.self)
         case .pinned: pinnedIdeas
         // Oldest first across projects, so a new session stays where its line was typed, at the end.
-        case .all: projects.flatMap(\.ideas).sorted { $0.createdAt < $1.createdAt }
-        case .project: withLingering(selectedProject?.ideas ?? [])
+        case .all: projects.flatMap(\.ideas).filter { $0.isFrontDesk != true }.sorted { $0.createdAt < $1.createdAt }
+        case .project: withLingering((selectedProject?.ideas ?? []).filter { $0.isFrontDesk != true })
         case nil: []
         }
     }
@@ -215,9 +222,10 @@ final class Library {
     func select(_ idea: Idea, byClicking: Bool = false) {
         guard let project = project(containing: idea.id) else { return }
         switch scope {
+        case _ where idea.isFrontDesk == true: scope = .frontDesk
         case .pinned, .all: break
         case .project where ideasInScope.contains { $0.id == idea.id }: break
-        case .project, nil: scope = .project(project.id)
+        case .project, .frontDesk, nil: scope = .project(project.id)
         }
         // Looking at a finished session, or moving on from one, is having seen it.
         let left = selectedIdea
@@ -287,7 +295,7 @@ final class Library {
     /// Sessions that need you, the longest-waiting first.
     var waitingIdeas: [Idea] {
         projects.flatMap(\.ideas)
-            .filter { sessions[$0.id]?.status == .needsYou }
+            .filter { sessions[$0.id]?.status == .needsYou && $0.isFrontDesk != true }
             .sorted { (sessions[$0.id]?.statusSince ?? .now) < (sessions[$1.id]?.statusSince ?? .now) }
     }
 
@@ -304,13 +312,14 @@ final class Library {
 
     /// Shows a session wherever it is: in the current view if it's there, else in its project.
     func go(to idea: Idea) {
-        if !ideasInScope.contains(where: { $0.id == idea.id }), let project = project(containing: idea.id) {
+        if idea.isFrontDesk != true, !ideasInScope.contains(where: { $0.id == idea.id }), let project = project(containing: idea.id) {
             selectedIdea.flatMap { sessions[$0.id] }?.seen()
             // Selected before it shows, or the project's last one would count as looked at.
             selectedIdeaIDs[.project(project.id)] = idea.id
             scope = .project(project.id)
         }
         select(idea)
+        if idea.isFrontDesk == true { layout = .focus }
     }
 
     /// Goes to a session and opens it on its own: what picking it by name does, in the sidebar or in search.
@@ -489,7 +498,7 @@ final class Library {
     @discardableResult
     func startIdea(
         _ task: String, agent: AgentKind, in project: Project?, remoteControl: Bool? = nil, askedForCopy: Bool = false,
-        showing: Bool = true, helping caller: HelperOrder? = nil
+        showing: Bool = true, helping caller: HelperOrder? = nil, asFrontDesk: Bool = false
     ) -> Idea {
         // Decided and recorded in one go on the main actor, so two quick starts can't both take the folder.
         let copies = caller?.copies ?? usesCopy(in: project, agent: agent, askedForCopy: askedForCopy)
@@ -510,6 +519,12 @@ final class Library {
             made.inPlace = true
         }
         if agent == .claude { made.remoteControl = remoteControl }
+        if asFrontDesk {
+            made.title = Self.frontDeskName
+            made.isFrontDesk = true
+            made.isNamedByUser = true
+            made.isPlacedByUser = true
+        }
         if let caller {
             made.helperOf = caller.callerID
             made.task = caller.task
@@ -552,7 +567,7 @@ final class Library {
                 } else if !FileManager.default.fileExists(atPath: idea.copyPath) {
                     throw Copies.Failure.folderGone(idea.copyPath)
                 }
-                launch(idea.id, resume: false)
+                launch(idea.id, resume: false, name: asFrontDesk ? idea.title : nil)
             } catch {
                 if !showing { startFailures[idea.id] = error.localizedDescription }
                 if copies { putAway(idea, of: project) }
@@ -602,7 +617,8 @@ final class Library {
             let next = shown.indices.contains(place + 1) ? place + 1 : place - 1
             selectedIdeaIDs[scope] = shown.indices.contains(next) ? shown[next].id : nil
         }
-        let idea = current(idea)
+        var idea = current(idea)
+        idea.messages = nil
         sessions.removeValue(forKey: idea.id)?.close()
         forgetHelpers(of: idea.id)
         update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
@@ -644,7 +660,8 @@ final class Library {
     }
 
     /// Puts a closed session back where it was, with its files and its conversation (D39).
-    func reopen(_ closed: ClosedIdea) {
+    /// `showing: false` leaves the view alone (D60).
+    func reopen(_ closed: ClosedIdea, showing: Bool = true) {
         // Where it worked may not be a project yet, or not any more (D55).
         if let home = home(of: closed), home.id != closed.projectID, closed.idea.isInPlace {
             guard FileManager.default.fileExists(atPath: closed.idea.copyPath) else {
@@ -658,14 +675,14 @@ final class Library {
                 var moved = closed
                 moved.projectID = project.id
                 remember(moved)
-                reopenInPlace(moved)
+                reopenInPlace(moved, showing: showing)
             }
             return
         }
-        reopenInPlace(closed)
+        reopenInPlace(closed, showing: showing)
     }
 
-    private func reopenInPlace(_ closed: ClosedIdea) {
+    private func reopenInPlace(_ closed: ClosedIdea, showing: Bool) {
         guard let project = projects.first(where: { $0.id == closed.projectID }) else {
             notice = Notice(
                 message: String(
@@ -695,7 +712,7 @@ final class Library {
         Task {
             do {
                 let filesCameBack = try await Copies.reopen(closed, in: project)
-                restore(closed.idea, to: project.id)
+                restore(closed.idea, to: project.id, showing: showing)
                 if !filesCameBack {
                     notice = Notice(
                         message: project.isGitRepository
@@ -1036,6 +1053,7 @@ final class Library {
         var options = launchOptions
         options.remoteControl = usesRemoteControl(idea)
         options.name = name
+        options.prompt = takeMessages(for: idea, resume: resume)
         // The setting is for new sessions: once one starts, it keeps its own choice.
         if idea.agent == .claude, idea.remoteControl == nil {
             updateIdea(ideaID) { $0.remoteControl = options.remoteControl }
@@ -1086,6 +1104,7 @@ final class Library {
         session.onClear = { [weak self] in
             self?.switchIfWaiting(idea.id)
             self?.settleIn(idea.id)
+            self?.passOnSoon(idea.id)
         }
         session.onClaudeSubmit = { [weak self] in self?.followName(idea.id) }
         session.onWake = { [weak self] in self?.wake(idea.id) }
@@ -1093,15 +1112,18 @@ final class Library {
         return session
     }
 
-    private func restore(_ idea: Idea, to projectID: UUID) {
+    private func restore(_ closed: Idea, to projectID: UUID, showing: Bool = true) {
+        var idea = closed
+        // There's one front desk. If a new one started meanwhile, this is a session like any other.
+        if frontDesk != nil { idea.isFrontDesk = nil }
         update(projectID) { $0.ideas.append(idea) }
         makeSession(for: idea)
-        go(to: idea)
+        if showing { go(to: idea) }
         scheduleSave()
     }
 
     private func updateBadge() {
-        let waiting = sessions.values.filter { $0.status == .needsYou }.count
+        let waiting = waitingIdeas.count
         NSApplication.shared.dockTile.badgeLabel = waiting > 0 ? "\(waiting)" : nil
     }
 
@@ -1117,6 +1139,7 @@ final class Library {
             fileIfReady(session.ideaID)
             lookForServers(after: .seconds(1))
             settleIn(session.ideaID)
+            passOnSoon(session.ideaID)
         }
         switchIfWaiting(session.ideaID)
     }
@@ -1124,7 +1147,8 @@ final class Library {
     /// A session wants something else, or nothing any more: say so if you're in another app (D53).
     private func requestChanged(_ session: IdeaSession) {
         notifier.withdraw(session.ideaID)
-        guard session.status == .needsYou, !NSApp.isActive else { return }
+        // The front desk only asks while you're talking to it.
+        guard session.status == .needsYou, !NSApp.isActive, session.ideaID != frontDesk?.id else { return }
         let turn = session.turn
         Task {
             // A moment, for a question you answer at once to go. A new session's name can take longer.
@@ -1185,12 +1209,14 @@ final class Library {
                     if let schedule = event.schedule { self?.sessions[event.ideaID]?.scheduled(schedule) }
                     self?.noticeHelper(event)
                     self?.noticeHandover(event)
+                    self?.noticeAnswer(event)
                     if let work = event.work { self?.noticeWork(work, in: event.ideaID) }
                     if let path = event.transcriptPath {
                         self?.watchTranscript(URL(filePath: path), of: event.ideaID, in: event.folder)
                     }
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt {
+                        self?.sessions[event.ideaID]?.promptsTaken += 1
                         self?.sessions[event.ideaID]?.lastPrompt = AgentLauncher.withoutHelperRules(prompt)
                         self?.nameBlankSession(event.ideaID, from: prompt)
                     }
@@ -1331,6 +1357,7 @@ final class Library {
         let defaults = UserDefaults.standard
         let place: String? =
             switch scope {
+            case .frontDesk: "frontDesk"
             case .pinned: "pinned"
             case .all: "all"
             case .project(let id): id.uuidString
@@ -1349,6 +1376,7 @@ final class Library {
         let fallback = (openProjects.first ?? projects.first).map { Scope.project($0.id) }
         scope =
             switch place {
+            case "frontDesk" where frontDesk != nil: .frontDesk
             case "pinned" where !pinnedIdeas.isEmpty: .pinned
             case "all": .all
             default: projects.first { $0.id.uuidString == place }.map { .project($0.id) } ?? fallback
@@ -1452,13 +1480,15 @@ enum SettingsKey {
     static let sleepAfterHours = "sleepAfterHours"
     /// How many helpers can work at once; 0 for none (D57).
     static let helpers = "helpers"
+    /// Open the app again when it closes by itself (D61).
+    static let reopensItself = "reopensItself"
     /// Where earlier quick sessions worked has been worked out (D55).
     static let hasLookedBack = "hasLookedBack"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
             defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
-            holdSpaceToTalk: true, sleepAfterHours: 3.0, helpers: 3,
+            holdSpaceToTalk: true, sleepAfterHours: 24.0, helpers: 3, reopensItself: true,
         ])
     }
 }

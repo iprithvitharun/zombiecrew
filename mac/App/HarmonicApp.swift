@@ -12,8 +12,12 @@ struct HarmonicApp: App {
         Self.quitIfOldAppIsOpen()
         Self.quitIfAlreadyOpen()
         SettingsKey.register()
+        Reopener.start()
         Analytics.appLaunched()
         let library = Library()
+        if Reopener.cameBack {
+            library.notice = Notice(message: String(localized: "\(AppInfo.name) closed unexpectedly, so it opened again. Sessions you used today are starting."))
+        }
         let updater = Updater()
         updater.report = { [weak library] message in library?.notice = Notice(message: message) }
         updater.start()
@@ -158,6 +162,9 @@ private struct HarmonicCommands: Commands {
         CommandMenu("Go") {
             Button("Search…") { library.search.toggle() }
                 .keyboardShortcut("k")
+            Button("Front Desk") { library.openFrontDesk() }
+                .keyboardShortcut("0")
+                .disabled(library.frontDesk == nil && !library.startableAgents.contains(.claude))
             Button("Next Session That Needs You") { library.jumpToWaiting() }
                 .keyboardShortcut("j")
             Divider()

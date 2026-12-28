@@ -116,6 +116,7 @@ private struct MainArea: View {
 
     private var title: String {
         switch library.scope {
+        case .frontDesk: Library.frontDeskName
         case .pinned: String(localized: "Pinned")
         case .all, nil: String(localized: "All Sessions")
         case .project: library.selectedProject?.name ?? ""

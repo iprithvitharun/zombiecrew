@@ -38,6 +38,11 @@ final class IdeaSession {
     var hasWakeUp: Bool { sessionID != nil && (wakesUntil ?? .distantPast) > .now }
     /// How often Claude has shortened this conversation to a summary. Each time it forgets more (D58).
     var compactions = 0
+    /// How many prompts its agent has taken since the app opened, so the front desk knows one arrived (D60).
+    @ObservationIgnored var promptsTaken = 0
+    /// Claude has said that it's up. Before that, what's typed can be lost or answer a question of its own.
+    @ObservationIgnored private var hasReported = false
+    var isReady: Bool { isRunning && (hasReported || (agent != .claude && startedAt.timeIntervalSinceNow < -5)) }
     /// The folders its agent has worked in since the app opened, while it has no project (D55).
     @ObservationIgnored var tally = WorkTally()
     /// Claude was asked to move to its project's folder in this run. Once is enough.
@@ -86,6 +91,9 @@ final class IdeaSession {
 
     /// The question it ended its turn with, kept while its agent isn't running too.
     var openQuestion: String? { turn.question ?? turnAcrossRestart?.question }
+
+    /// What it offered to do next as it finished.
+    var offer: String? { if case .offers(let text) = turn.detail { text } else { nil } }
 
     var canStart: Bool { !isRunning && !isPreparing }
 
@@ -260,6 +268,7 @@ final class IdeaSession {
         }
         hasOutput = false
         hasHeardFromAgent = false
+        hasReported = false
         startedAt = .now
         conversations = sessionID.map { [$0] } ?? []
         leftRunning = 0
@@ -276,6 +285,7 @@ final class IdeaSession {
     }
 
     func handle(_ event: HookEvent.Kind) {
+        hasReported = true
         switch event {
         case .session, .started: break
         default: hasHeardFromAgent = true

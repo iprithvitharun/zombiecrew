@@ -8,8 +8,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.remoteControl) private var remoteControl = true
     @AppStorage(SettingsKey.skipPermissions) private var skipPermissions = false
     @AppStorage(SettingsKey.holdSpaceToTalk) private var holdSpaceToTalk = true
-    @AppStorage(SettingsKey.sleepAfterHours) private var sleepAfterHours = 3.0
+    @AppStorage(SettingsKey.sleepAfterHours) private var sleepAfterHours = 24.0
     @AppStorage(SettingsKey.helpers) private var helpers = 3
+    @AppStorage(SettingsKey.reopensItself) private var reopensItself = true
     @State private var notifies: Bool?
 
     var body: some View {
@@ -44,12 +45,19 @@ struct SettingsView: View {
                     Text("After 1 hour").tag(1.0)
                     Text("After 3 hours").tag(3.0)
                     Text("After 8 hours").tag(8.0)
+                    Text("After a day").tag(24.0)
                     Text("Never").tag(0.0)
                 }
             } footer: {
                 Text(
-                    "Frees the memory of sessions that have finished. Open one and it carries on where it was. Until then it can't be opened from your phone. Pinned sessions stay awake, and so do ones with a question, a draft or a server."
+                    "Frees the memory of sessions that have finished. Open one and it carries on where it was. Until then it isn't on your phone, but the front desk can wake it from there. Pinned sessions stay awake, and so do ones with a question, a draft or a server."
                 )
+            }
+            Section {
+                Toggle("Open \(AppInfo.name) again if it closes by itself", isOn: $reopensItself)
+                    .onChange(of: reopensItself) { Reopener.update() }
+            } footer: {
+                Text("After a crash, or when macOS stops it to free memory. Not when you quit it.")
             }
             Section {
                 Picker("Helpers at once", selection: $helpers) {

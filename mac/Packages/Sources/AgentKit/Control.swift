@@ -2,8 +2,8 @@ import Foundation
 import HarmonicCore
 
 /// What the `crew` command in a session's terminal asks the app to do (D31): list, start and
-/// organize sessions. There's no command to keep or type into a session, and a session can only close the
-/// helpers it started itself (D57).
+/// organize sessions. Only the front desk can say something to another session (D60), and a session can
+/// only close the helpers it started itself (D57).
 public enum ControlCommand: Equatable, Sendable {
     case sessions
     case projects
@@ -16,6 +16,20 @@ public enum ControlCommand: Equatable, Sendable {
     case pin(session: String, on: Bool)
     case remoteControl(session: String, on: Bool)
     case addProject(path: String)
+    /// What waits for the user, across sessions (D60).
+    case waiting
+    /// The last thing asked in a session, and what its agent said to it.
+    case read(session: String)
+    /// Starts a session that's asleep, so it can be opened from the phone again.
+    case wake(session: String)
+    /// The front desk passes on what the user said.
+    case tell(session: String, message: String)
+    /// The front desk waits for what a session says as its turn ends.
+    case hear(session: String)
+    /// Has it said it?
+    case hearResult(id: String)
+    case closed
+    case reopen(session: String)
     /// A session was refused the computer because another one has it.
     case freeComputer(ComputerUse.Request)
 
@@ -61,9 +75,35 @@ public enum ControlCommand: Equatable, Sendable {
         guard let verb = arguments.first else { throw ControlError(usage) }
         let rest = Array(arguments.dropFirst())
         switch verb {
-        case "sessions", "projects":
+        case "sessions", "projects", "waiting", "closed":
             guard rest.isEmpty else { throw ControlError("`crew \(verb)` takes no arguments.") }
-            return verb == "sessions" ? .sessions : .projects
+            return switch verb {
+            case "sessions": .sessions
+            case "projects": .projects
+            case "waiting": .waiting
+            default: .closed
+            }
+        case "read", "wake", "hear", "reopen":
+            guard rest.count == 1, !rest[0].isEmpty else { throw ControlError("usage: crew \(verb) SESSION") }
+            return switch verb {
+            case "read": .read(session: rest[0])
+            case "wake": .wake(session: rest[0])
+            case "hear": .hear(session: rest[0])
+            default: .reopen(session: rest[0])
+            }
+        case "hear-result":
+            // Asked by the command itself while it waits, so it isn't in the usage.
+            guard rest.count == 1 else { throw ControlError(usage) }
+            return .hearResult(id: rest[0])
+        case "tell":
+            let message = typeable(rest.dropFirst().joined(separator: " "))
+            guard let session = rest.first, !session.isEmpty, !message.isEmpty else {
+                throw ControlError("usage: crew tell SESSION \"MESSAGE\"")
+            }
+            guard message.count <= maxTask else {
+                throw ControlError("The message is too long: keep it under \(maxTask) characters.")
+            }
+            return .tell(session: session, message: message)
         case "new":
             return .new(try parseNew(rest))
         case "helper":
@@ -97,6 +137,14 @@ public enum ControlCommand: Equatable, Sendable {
         default:
             throw ControlError("Unknown command “\(verb)”.\n\n" + usage)
         }
+    }
+
+    /// Text that's safe to type into a terminal: no control characters, which could end the paste it's typed
+    /// as and press keys of their own.
+    static func typeable(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
+            scalar == "\n" || scalar == "\t" || scalar.properties.generalCategory != .control
+        })).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func parseNew(_ arguments: [String], isHelper: Bool = false) throws(ControlError) -> NewSession {
@@ -146,6 +194,11 @@ public enum ControlCommand: Equatable, Sendable {
     public static let usage = """
         usage:
           crew sessions                       list sessions and what each is doing
+          crew waiting                        what waits for the user, in every session
+          crew read SESSION                   the last thing asked there, and the agent's whole answer
+          crew wake SESSION                   start one that's asleep, so the phone can open it again
+          crew closed                         list closed sessions
+          crew reopen SESSION                 bring back a closed one, with its conversation
           crew projects                       list projects
           crew new [options] [TASK]           start a session; TASK is its first prompt
               --project NAME        in this project (default: this session's project)
@@ -158,12 +211,15 @@ public enum ControlCommand: Equatable, Sendable {
               --here                in this session's own folder, for work that changes no files
               --project NAME, --agent claude|codex
           crew close SESSION                  close a helper this session started
+          crew tell SESSION MESSAGE           pass on what the user said (only the front desk can)
+          crew hear SESSION                   wait until it has finished, and print what it says (only the front
+                                              desk can; run it in the background)
           crew pin SESSION                    pin it to the Pinned board
           crew unpin SESSION                  take it off the Pinned board
           crew remote-control SESSION on|off  open a Claude session from the phone, or stop
           crew add-project FOLDER             add a folder as a project
         SESSION is an ID from `crew sessions`, or `this` for this session.
-        TASK can be `-`, to read it from standard input.
+        TASK and MESSAGE can be `-`, to read them from standard input.
         Other sessions can't be closed from here: close them in the app.
         """
 }
