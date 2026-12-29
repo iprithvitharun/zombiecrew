@@ -61,8 +61,9 @@ private struct DirectionsBox: View {
                     if (draft ?? library.directions).isEmpty {
                         Text(Self.example)
                             .foregroundStyle(.tertiary)
-                            // Where the editor puts its own first line.
+                            // Where the editor puts its own first line, and clear of its scroll bar.
                             .padding(.leading, 5)
+                            .padding(.trailing, Spacing.l)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -92,14 +93,14 @@ private struct JobCard: View {
     let job: Job
 
     var body: some View {
-        let round = library.openRound(of: job)
+        let isLooking = job.rounds.contains { $0.isLooking && library.sessions[$0.id]?.status == .working }
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.s) {
                 Text(job.name).textStyle(.bodyStrong).lineLimit(1)
                 Spacer(minLength: Spacing.s)
                 Menu {
                     if job.isReminder != true {
-                        Button("Run Now") { run() }.disabled(job.reportedAt != nil || (round.flatMap { library.sessions[$0.id] })?.status == .working)
+                        Button("Run Now") { run() }.disabled(isLooking)
                     }
                     if job.schedule != nil {
                         Button(job.isPaused == true ? "Resume" : "Pause") { library.setPaused(job.isPaused != true, job.id) }
@@ -119,21 +120,8 @@ private struct JobCard: View {
                 .help("Run it now, pause it, open its notes, or remove it")
             }
             Text(times).textStyle(.detail).fixedSize(horizontal: false, vertical: true)
-            if let round, let session = library.sessions[round.id] {
-                Button { library.open(round) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-                        StatusDot(session.status.display)
-                        Text(session.note ?? String(localized: "Open"))
-                            .font(TextStyle.detail.font)
-                            .foregroundStyle(session.status == .needsYou || session.status == .failed ? session.status.display.color : .secondary)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help("Open its session")
-            } else if let result = job.result {
+            ForEach(job.rounds) { RoundRow(id: $0.id) }
+            if job.rounds.isEmpty, let result = job.result {
                 Text("Last time: \(result)").textStyle(.detail).lineLimit(3).help(result)
             }
         }
@@ -162,6 +150,7 @@ private struct JobCard: View {
             day: { $0.formatted(.dateTime.weekday().day().month()) })
         let when = words.prefix(1).uppercased() + words.dropFirst()
         if job.isPaused == true { return String(localized: "\(when). Paused.") }
+        if job.isFull { return String(localized: "\(when). Goes on when you've answered one of these.") }
         guard case .weekly = schedule, let next = job.nextRun else { return when }
         return String(localized: "\(when). Next \(Self.soon.string(from: next)).")
     }
@@ -175,4 +164,28 @@ private struct JobCard: View {
         formatter.formattingContext = .middleOfSentence
         return formatter
     }()
+}
+
+/// One of its rounds: what it's doing, or what it has for you.
+private struct RoundRow: View {
+    @Environment(Library.self) private var library
+    let id: UUID
+
+    var body: some View {
+        if let idea = library.idea(id), let session = library.sessions[id] {
+            Button { library.open(idea) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                    StatusDot(session.status.display)
+                    Text(session.note ?? String(localized: "Open"))
+                        .font(TextStyle.detail.font)
+                        .foregroundStyle(session.status == .needsYou || session.status == .failed ? session.status.display.color : .secondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Open “\(idea.title)”")
+        }
+    }
 }

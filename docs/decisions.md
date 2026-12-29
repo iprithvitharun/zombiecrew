@@ -776,15 +776,18 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - Every job is in a list, with its times, what it's doing or has for you, and a menu to run, pause or remove it.
   - The app keeps the times, not the conversation. One that passed while the Mac slept is made up for once.
   - Each time a job runs is a round: a new session, listed under Front Desk, which reads the job's notes and your directions, works, saves its notes and closes. It either brings you a report or says that nothing needs you.
-  - There's one round of a job at a time. While a report waits for you there's no next one, so nothing piles up. Two rounds at most work at once.
+  - A job goes on looking while a report waits for you. Each report stays in the session that wrote it, and the next round is told what waits, so nothing comes twice. With three unanswered it looks no further until you've answered one, so nothing piles up.
+  - One round of a job looks at a time, and two rounds at most work at once.
   - A report comes through the front desk, on the phone too. Your answer goes back to the round that wrote it. The report stays until then: neither news in that session nor a question you type about it takes it away.
-  - An error that ends a round is told, and the next round takes its place. If it was doing what you had said yes to, it comes back as a report, because some of it may be done. A round you stop with Esc stays stopped, and makes way for the next one.
+  - An error that ends a round is told, once if it keeps coming back, and the next round takes its place. That one covers everything since the last round that got to its end. If it was doing what you had said yes to, it comes back as a report, because some of it may be done. A round you stop with Esc stays stopped, and makes way for the next one.
   - A round you asked for tells you how it went, also when there's nothing for you to do. One that ran at its time only speaks up when there is.
 - **Why:** answering is quick, but someone has to notice there's something to answer. Prithvi asked for a front desk that looks for work, gets it ready and waits for a yes, for any team and any kind of work.
 - **How:** `Job` and its schedule are in `library.json`. `crew job`, `crew jobs` and `crew remind` are the front desk's, `crew ready` and `crew finished` a round's. A round's last message is its report, so nothing is written twice. A job's folder is `~/ZombieCrew/Front Desk/<job>`, with its `Notes.md`.
 - **Reaching the phone:** Claude holds a notification back for a minute after anything was typed in its session, and for as long as its terminal has the keyboard. What the app types counts too (tested 28 Dec). So the front desk runs `crew notify` first, which waits for that, and stays quiet if you're there.
+- **What you read:** Claude Code cuts what's written before a command down to a line (seen 29 Dec), so a report told that way was lost. The front desk runs its commands first, then says everything in its last message.
 - **What it costs:** every round uses your limit, whether or not it finds something. The app has to be open, and the Mac awake.
-- **Rejected:** Claude's own scheduled tasks: they're gone after a quit and a cleared conversation (tested 28 Dec). One long session per job: it fills up, and keeps its memory all day. Ready-made jobs for Slack, GitHub and so on: everyone's work is different, and a sentence does it.
+- **Changed 29 Dec 2026:** at first there was no next round while a report waited. With an hourly job, one report left open would have stopped the checks for the rest of the day.
+- **Rejected:** having the round that waits look again itself. Its whole conversation would be read again every hour, and its new report would take the place of the one you were about to answer. Claude's own scheduled tasks: they're gone after a quit and a cleared conversation (tested 28 Dec). One long session per job: it fills up, and keeps its memory all day. Ready-made jobs for Slack, GitHub and so on: everyone's work is different, and a sentence does it.
 
 **D63 · Nothing goes out without a yes** (28 Dec 2026)
 - **Decision:** a round can read anything and prepare anything on the Mac. Sending, posting, pushing, publishing, and clicking or typing in the browser wait for your yes. The app holds the lock, not the instructions.

@@ -552,7 +552,9 @@ final class Library {
             made.title = Self.frontDeskName
             made.isFrontDesk = true
         case .round(let job):
-            made.title = job.name
+            // Several can be open at once, so it's called after its time too.
+            let day = Date.now.formatted(.dateTime.weekday(.abbreviated))
+            made.title = "\(job.name), \(day) \(Date.now.formatted(date: .omitted, time: .shortened))"
             made.jobID = job.id
             made.task = AgentLauncher.roundTask(for: job)
         case .helper(let order):
@@ -1158,7 +1160,7 @@ final class Library {
         // There's one front desk. If a new one started meanwhile, this is a session like any other.
         if frontDesk != nil { idea.isFrontDesk = nil }
         // The same goes for a round, once its job has moved on.
-        if !jobs.contains(where: { $0.round == idea.id }) { idea.jobID = nil }
+        if jobRound(idea.id) == nil { idea.jobID = nil }
         update(projectID) { $0.ideas.append(idea) }
         makeSession(for: idea)
         if showing { go(to: idea) }

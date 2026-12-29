@@ -14,7 +14,8 @@ Every release of ZombieCrew. The website's changelog and each GitHub release are
 ### Directions and jobs
 
 - Tell the front desk what you want done without asking each time, in your own words: "Support inbox: weekdays at 9:00 and 15:00. Find questions nobody has answered, and draft the replies." It makes a job of each thing.
-- Each job runs at its times in a session of its own, gets things ready, and brings you at most a few of them. Its notes carry over to the next time.
+- Each job runs at its times, every hour if you like, in a session of its own. It gets things ready, and brings you at most a few of them. Its notes carry over to the next time.
+- It goes on looking while something waits for your answer, until three do.
 - Nothing is sent, posted or published until you say yes. The app holds that lock.
 - Run, pause or remove a job from the list beside the front desk.
 - The front desk starts a new conversation every day, so it stays quick.

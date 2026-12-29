@@ -77,7 +77,8 @@ struct JobCommandTests {
         // Longer, and Claude would mark them as pasted from somewhere else.
         let long = String(repeating: "x", count: 900)
         for text in [
-            Launcher.hasReport("Team asks", session: "1a2b"), Launcher.carriesOn, Launcher.directionsChanged, Launcher.reminds(long),
+            Launcher.hasReport("Team asks", session: "1a2b"), Launcher.hasReport("Team asks", session: "1a2b", isLast: true),
+            Launcher.carriesOn, Launcher.directionsChanged, Launcher.reminds(long),
             Launcher.hasFailed("Team asks", long, session: "1a2b", next: nil),
         ] {
             #expect(text.count < 600 && !text.contains("\n"), "\(text.count)")
@@ -124,6 +125,16 @@ struct JobCommandTests {
         job.lastRun = now
         let task = AgentLauncher.roundTask(for: job, now: now)
         #expect(task.contains("“Team asks”") && task.contains("Read #asks") && task.contains("The last round began"))
+        #expect(!task.contains("still wait"))
+        // It knows what waits already, so it isn't brought twice.
+        job.rounds = ["**One thing:** Ana asks about the price.\n\nDraft: …", nil, "Two things."].map { report in
+            var round = Job.Round(id: UUID())
+            round.report = report
+            return round
+        }
+        let second = AgentLauncher.roundTask(for: job, now: now)
+        #expect(second.contains("- `crew read \(job.rounds[0].id.uuidString.prefix(8).lowercased())`: One thing: Ana asks about the price.\n- "))
+        #expect(second.contains("Two things.\n\nThe job: Read #asks") && !second.contains("Draft"))
         var idea = Idea(title: "Team asks", task: task, agent: .claude, slug: "team-asks", copyPath: "/tmp/x")
         func command() -> String { AgentLauncher.command(for: idea, in: project, resume: false, options: LaunchOptions(helpers: 3), paths: paths) }
         #expect(command().contains("claude-settings.json") && !command().contains("crew ready"))

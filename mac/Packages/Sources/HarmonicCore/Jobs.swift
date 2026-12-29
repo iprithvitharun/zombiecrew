@@ -25,7 +25,7 @@ public enum JobSchedule: Codable, Hashable, Sendable {
         }
     }
 
-    /// "weekdays at 10:00, 14:00 and 18:00", with each time as `time` writes it.
+    /// "weekdays at 10:00, 14:00 and 18:00", or "weekdays, every hour from 09:00 to 18:00", with each time as `time` writes it.
     public func words(calendar: Calendar = .current, time: (Date) -> String, day: (Date) -> String) -> String {
         switch self {
         case .once(let date): return "once, \(day(date)) at \(time(date))"
@@ -41,8 +41,25 @@ public enum JobSchedule: Codable, Hashable, Sendable {
                 // The week starts on Monday here, whatever the numbers say.
                 default: Self.list(days.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.map { names[$0 - 1] })
                 }
-            return "\(which) at \(Self.list(clock.map(time)))"
+            guard let step = Self.step(between: times), let first = clock.first, let last = clock.last else {
+                return "\(which) at \(Self.list(clock.map(time)))"
+            }
+            let every =
+                switch step {
+                case 1: "minute"
+                case 30: "half hour"
+                case 60: "hour"
+                default: step % 60 == 0 ? "\(step / 60) hours" : "\(step) minutes"
+                }
+            // Round the clock, it has no first and last.
+            return "\(which), every \(every)" + (times.count * step == 24 * 60 ? "" : " from \(time(first)) to \(time(last))")
         }
+    }
+
+    /// The minutes between times that are evenly spread. Up to three are easier to read one by one.
+    private static func step(between times: [Int]) -> Int? {
+        let steps = Set(zip(times, times.dropFirst()).map { $1 - $0 })
+        return times.count > 3 && steps.count == 1 ? steps.first : nil
     }
 
     private static func list(_ items: [String]) -> String {
@@ -62,25 +79,15 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
     /// Nil: only when the user asks.
     public var schedule: JobSchedule?
     public var nextRun: Date?
-    /// When the last round began.
+    /// When the last round began that got to its end, so the next one goes on from there.
     public var lastRun: Date?
     public var isPaused: Bool?
     /// At its time the front desk says its task to the user. There's no round.
     public var isReminder: Bool?
     /// Made from the user's directions, so a change to those can change it or take it away.
     public var isFromDirections: Bool?
-    /// The session of the round that's going on, or that waits for the user.
-    public var round: UUID?
-    /// What that round has for the user, until they've answered.
-    public var report: String?
-    /// When that came. It's kept while the round does what they answered.
-    public var reportedAt: Date?
-    /// When they could first have read it. What they said before that is no answer to it.
-    public var shownAt: Date?
-    /// The user asked for that round, so they hear how it went, also when it found nothing.
-    public var isAskedFor: Bool?
-    /// The user stopped that round, so the app doesn't start it again by itself.
-    public var wasStopped: Bool?
+    /// Those that aren't over, oldest first: one can be looking while others wait for the user or do what they answered.
+    public var rounds: [Round] = []
     /// How the last round ended, in its own words.
     public var result: String?
     public var createdAt: Date
@@ -98,11 +105,11 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
         self.createdAt = createdAt
     }
 
-    /// Its round is doing what the user said to its report.
-    public var isAnswered: Bool { reportedAt != nil && report == nil }
-
-    /// Nothing waits for the user any more.
-    public mutating func forgetReport() { (report, reportedAt, shownAt) = (nil, nil, nil) }
+    /// What waits for the user, oldest first.
+    public var reports: [String] { rounds.compactMap(\.report) }
+    /// With this many reports unanswered, the job looks no further by itself.
+    public static let mostReports = 3
+    public var isFull: Bool { reports.count >= Self.mostReports }
 
     public static let longestName = 40
 
@@ -117,5 +124,36 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
         let cleaned = text.replacing(/[\/:\\\p{Cc}]+/, with: "-").trimmingCharacters(in: .whitespaces)
             .drop { $0 == "." || $0 == "-" }.prefix(longestName).trimmingCharacters(in: .whitespaces)
         return cleaned.isEmpty ? nil : cleaned
+    }
+}
+
+extension Job {
+    /// One time a job runs, in a session of its own.
+    public struct Round: Codable, Hashable, Identifiable, Sendable {
+        /// Its session.
+        public let id: UUID
+        /// What it has for the user, until they've answered.
+        public var report: String?
+        /// When that came. It's kept while the round does what they answered.
+        public var reportedAt: Date?
+        /// When they could first have read it. What they said before that is no answer to it.
+        public var shownAt: Date?
+        /// The user asked for it, so they hear how it went, also when it found nothing.
+        public var isAskedFor: Bool?
+        /// The user stopped it, so the app doesn't start it again by itself.
+        public var wasStopped: Bool?
+
+        public init(id: UUID, isAskedFor: Bool = false) {
+            self.id = id
+            self.isAskedFor = isAskedFor ? true : nil
+        }
+
+        /// It has brought nothing yet.
+        public var isLooking: Bool { reportedAt == nil }
+        /// It's doing what the user said to its report.
+        public var isAnswered: Bool { reportedAt != nil && report == nil }
+
+        /// Nothing waits for the user any more.
+        public mutating func forgetReport() { (report, reportedAt, shownAt) = (nil, nil, nil) }
     }
 }

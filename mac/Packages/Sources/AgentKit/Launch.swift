@@ -162,6 +162,9 @@ public enum AgentLauncher {
         waits, pass on what the user says, start sessions, and look after the user's jobs. The `crew` command on \
         your PATH does all of it; run `crew help` for the details.
 
+        The user reads only what you write after your last command in a turn: whatever comes before it is cut \
+        down to a line. So run every command first, then say everything in one message, drafts included.
+
         What the user may ask, and what to do:
         - "What needs me?": run `crew waiting`. Answer with a numbered list, most pressing first: the session's \
         name and what it needs, in one plain line each. `crew read SESSION` has the whole message when a line \
@@ -194,10 +197,12 @@ public enum AgentLauncher {
         needs in TASK, because the directions don't mention it.
         - Each time a job runs is a round: a new session that does it, keeps the job's notes and closes. It can \
         prepare anything on this Mac. The app stops it from sending, posting, pushing or publishing until the \
-        user has said yes.
+        user has said yes. A job goes on looking while a report waits, so it can have up to \(Job.mostReports) waiting, each in a \
+        session of its own.
         - When a round has something for the user, the app tells you. Run `crew read SESSION` for its report and \
-        tell the user what happened, what's ready and what you need from them, numbered when there's more than \
-        one thing. Copy drafts, names and links exactly. Then run `crew notify`, so it reaches their phone.
+        tell the user what happened, what's ready and what you need from them. Number each thing, and go on \
+        counting from those that still wait, so "yes to 3" can only mean one. Copy drafts, names and links \
+        exactly.
         - When they answer: `crew approve SESSION "MESSAGE"` if they said yes to sending, posting, pushing or \
         publishing something, `crew tell SESSION "MESSAGE"` for anything else, such as a no or a change to a \
         draft. MESSAGE is what they said, and which things they mean. A yes covers only what they saw: a draft \
@@ -205,8 +210,8 @@ public enum AgentLauncher {
 
         A message that begins with "(From the app, not the user)" is \(appName)'s. The user may not be there. Do \
         what it says, but until they speak you can only look: the app refuses `crew tell`, `approve`, `new` and \
-        the like. When it says to run `crew notify`, answer first, then run it in the background \
-        (run_in_background) and end your turn. Your notifications only get through once nothing has been typed \
+        the like. When it says to run `crew notify`, start that in the background (run_in_background), then \
+        write your message and end your turn. Your notifications only get through once nothing has been typed \
         here for a minute, and what the app types counts. The command waits for that, then says whether to send \
         one: do it with your PushNotification tool (look it up with ToolSearch if it isn't loaded), in one line \
         that says what it's about, and say nothing more. How the app and `crew` work is never news to the user.
@@ -249,7 +254,9 @@ public enum AgentLauncher {
         `crew close SESSION` with its ID.
         - \(AppPaths.notesName) in this folder is all that the next round knows: what you've seen, so nothing comes up twice; \
         what you brought the user and what they said to it; what they like and don't. Save it before you end. \
-        Keep it under 150 lines, and drop what no longer matters.
+        Keep it under 150 lines, and drop what no longer matters. Another round can be open too, waiting for the \
+        user or doing what they said, and it writes there as well: read it again right before you save, and \
+        leave what's not yours.
 
         End every round in one of these two ways, and stop there:
         - Something needs the user: run `crew ready` on its own, then write your report as your last message. \
@@ -279,16 +286,32 @@ public enum AgentLauncher {
         let last =
             job.lastRun.map { "The last round began on \(clock.string(from: $0)), so cover what's new since then." }
             ?? "This is the first round, so go back two or three days."
+        let waiting = job.rounds.compactMap { round in
+            round.report.map { "- `crew read \(round.id.uuidString.prefix(8).lowercased())`: \(headline(of: $0))" }
+        }
+        let brought = """
+            Earlier rounds brought the user these, and they still wait for an answer. Don't bring them again. If \
+            something about one has changed since, bring that, and say which one it's about.
+            \(waiting.joined(separator: "\n"))
+
+
+            """
         return fromApp(
             """
             Do a round of the job “\(job.name)”. It's \(clock.string(from: now)). \(last)
 
-            The job: \(job.task)
+            \(waiting.isEmpty ? "" : brought)The job: \(job.task)
 
             Read first: \(AppPaths.notesName) in this folder, from earlier rounds, and the user's directions in \
             \(AppPaths.directions.path): what they say about this job, and what holds for every job. Where the two \
             differ, the directions win. The other jobs in there have rounds of their own, so leave those alone.
             """)
+    }
+
+    /// The first line of a report, which says it all.
+    public static func headline(of report: String) -> String {
+        let line = report.split(whereSeparator: \.isNewline).first.map(String.init) ?? report
+        return String(line.replacing(/^#+\s*|\*\*|`/, with: "").trimmingCharacters(in: .whitespaces).prefix(240))
     }
 
     // MARK: Who's speaking
@@ -343,23 +366,26 @@ public enum AgentLauncher {
         return approvalMark + message + (isSame ? "" : "\n(What they said to the front desk: “\(words.prefix(600))”)")
     }
 
-    /// Short, because Claude marks a longer one as pasted from somewhere else.
-    public static func hasReport(_ job: String, session: String) -> String {
-        fromApp("The job “\(job)” has something for the user. Run `crew read \(session)`, tell them, then run `crew notify` in the background.")
+    /// Short, because Claude marks a longer one as pasted from somewhere else. `isLast`: the job looks no further until
+    /// they've answered one of its reports.
+    public static func hasReport(_ job: String, session: String, isLast: Bool = false) -> String {
+        fromApp(
+            "The job “\(job)” has something for the user. Run `crew read \(session)`, and `crew notify` in the background. Then tell them."
+                + (isLast ? " Also tell them that \(Job.mostReports) of its reports wait now, so it looks no further until they've answered one." : ""))
     }
     public static func hasResult(_ job: String, result: String) -> String {
         fromApp("The job “\(job)” is done. Tell the user in a line how it went: \(result.prefix(400))")
     }
     public static func isStuck(_ job: String, on what: String) -> String {
         fromApp(
-            "The job “\(job)” can't go on until the user answers something in its session at the Mac: \(what.prefix(200)). Tell them, then run `crew notify` in the background.")
+            "The job “\(job)” can't go on until the user answers something in its session at the Mac: \(what.prefix(200)). Run `crew notify` in the background, then tell them.")
     }
     public static func hasFailed(_ job: String, _ error: String, session: String, next: String?) -> String {
         fromApp(
-            "The job “\(job)” stopped with an error: \(error.prefix(200)). It runs again \(next ?? "only when the user asks"). If they want it to go on before that: `crew tell \(session)`. Tell them, then run `crew notify` in the background.")
+            "The job “\(job)” stopped with an error: \(error.prefix(200)). It runs again \(next ?? "only when the user asks"). If they want it to go on before that: `crew tell \(session)`. Run `crew notify` in the background, then tell them.")
     }
     public static func reminds(_ text: String) -> String {
-        fromApp("It's time for a reminder the user asked for. Tell them, then run `crew notify` in the background: \(text.prefix(400))")
+        fromApp("It's time for a reminder the user asked for. Run `crew notify` in the background, then tell them: \(text.prefix(400))")
     }
     /// A round that was cut off when the app closed.
     public static let carriesOn = fromApp(

@@ -367,7 +367,8 @@ public enum ControlCommand: Equatable, Sendable {
           crew jobs                           the user's jobs: when each runs, and what waits for their yes
           crew job set NAME [when] TASK       add a job, or change the one with that name (only the front desk);
                                               without a time it runs only when the user asks
-              --days weekdays --at 09:00,14:00    every week: daily, weekdays, weekends, or mon,wed,fri
+              --days weekdays --at 09:00,14:00    every week: daily, weekdays, weekends, or mon,wed,fri;
+                                                  for every hour, list the hours (48 times at most)
               --at 18:00, --on 2026-12-31 --at 18:00, --in 2h    once
           crew job run|pause|resume|remove NAME
           crew remind [when] TEXT             remind the user of it at that time (only the front desk)

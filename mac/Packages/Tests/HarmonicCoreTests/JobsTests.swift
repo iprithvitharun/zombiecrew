@@ -61,6 +61,41 @@ struct JobsTests {
         #expect(words(.weekly(days: JobSchedule.everyDay, times: [545])) == "every day at 09:05")
         #expect(words(.weekly(days: [1, 2, 6], times: [0, 1439])) == "Mon, Fri and Sun at 00:00 and 23:59")
         #expect(words(.once(date("2026-12-31 18:30"))) == "once, day 31 at 18:30")
+        // Many times, evenly spread, are read as one.
+        func every(_ step: Int, from first: Int, to last: Int) -> [Int] { Array(stride(from: first, through: last, by: step)) }
+        #expect(words(.weekly(days: JobSchedule.weekdays, times: every(60, from: 600, to: 1320))) == "weekdays, every hour from 10:00 to 22:00")
+        #expect(words(.weekly(days: JobSchedule.everyDay, times: every(120, from: 480, to: 1200))) == "every day, every 2 hours from 08:00 to 20:00")
+        #expect(words(.weekly(days: [2], times: every(30, from: 540, to: 660))) == "Mon, every half hour from 09:00 to 11:00")
+        #expect(words(.weekly(days: [2], times: every(45, from: 540, to: 720))) == "Mon, every 45 minutes from 09:00 to 12:00")
+        #expect(words(.weekly(days: JobSchedule.everyDay, times: every(60, from: 0, to: 1380))) == "every day, every hour", "it has no first and last")
+        #expect(words(.weekly(days: [2], times: [540, 600, 660, 1080])) == "Mon at 09:00, 10:00, 11:00 and 18:00")
+    }
+
+    @Test("An hourly job runs on each hour, and next morning after the last")
+    func hourly() {
+        let hourly = JobSchedule.weekly(days: JobSchedule.weekdays, times: Array(stride(from: 600, through: 1320, by: 60)))
+        #expect(hourly.next(after: date("2026-12-29 10:00"), calendar: calendar) == date("2026-12-29 11:00"))
+        #expect(hourly.next(after: date("2026-12-29 14:59"), calendar: calendar) == date("2026-12-29 15:00"))
+        #expect(hourly.next(after: date("2026-12-29 22:00"), calendar: calendar) == date("2026-12-30 10:00"))
+    }
+
+    @Test("A job's rounds each have their own report, and it's full when three wait")
+    func rounds() {
+        var job = Job(name: "Team asks", task: "x")
+        #expect(job.reports.isEmpty && !job.isFull)
+        for number in 1...4 {
+            var round = Job.Round(id: UUID())
+            #expect(round.isLooking && !round.isAnswered)
+            (round.report, round.reportedAt) = ("Report \(number)", .now)
+            #expect(!round.isLooking && !round.isAnswered)
+            job.rounds.append(round)
+        }
+        #expect(job.reports == ["Report 1", "Report 2", "Report 3", "Report 4"] && job.isFull)
+        // Answered, it no longer waits.
+        for index in 0..<2 { job.rounds[index].report = nil }
+        #expect(job.rounds[0].isAnswered && !job.rounds[0].isLooking && job.reports.count == 2 && !job.isFull)
+        job.rounds[0].forgetReport()
+        #expect(!job.rounds[0].isAnswered)
     }
 
     @Test("A job's name is always one folder", arguments: [
@@ -83,10 +118,12 @@ struct JobsTests {
     @Test("Jobs and directions are saved, and a library from before them still opens")
     func saved() throws {
         var job = Job(name: "Team asks", task: "Read the channel", schedule: .weekly(days: [2], times: [600]), nextRun: Date(timeIntervalSince1970: 1000))
-        job.report = "1. A reply"
+        var round = Job.Round(id: UUID(), isAskedFor: true)
+        round.report = "1. A reply"
+        job.rounds = [round]
         let file = LibraryFile(directions: "Every morning", jobs: [job])
         let back = try LibraryFile.decode(try file.encoded())
-        #expect(back.directions == "Every morning" && back.jobs.first?.schedule == job.schedule && back.jobs.first?.report == "1. A reply")
+        #expect(back.directions == "Every morning" && back.jobs.first?.schedule == job.schedule && back.jobs.first?.rounds == [round])
         let old = try LibraryFile.decode(Data(#"{"schemaVersion":1,"projects":[]}"#.utf8))
         #expect(old.jobs.isEmpty && old.directions.isEmpty && old.closed.isEmpty)
     }
