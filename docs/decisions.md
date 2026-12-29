@@ -808,3 +808,8 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Decision:** once a day, when it has been quiet for 3 hours and nothing waits, the front desk begins a new conversation. What it knows is in the app, your directions and its `Notes.md`.
 - **Why:** a conversation that goes on for weeks gets summed up again and again, and forgets (D58).
 - **How:** the app types `/clear`, which keeps its place on the phone (tested 28 Dec).
+
+**D65 · Jobs have no icons of their own** (29 Dec 2026)
+- **Decision:** the front desk has one standard symbol, like the rows around it. A job is its name, its times and its status dot, the same as any session.
+- **Why:** jobs are whatever someone asks for. An icon would only mean something for the few apps we had thought of, and be decoration for everyone else's "Backups" or "Invoices". The name already says what the job is, and the dot and its words what it's doing.
+- **Rejected:** little zombie faces in the colours of the app a job is about (drawn 29 Dec, never released). They were noisy, and needed a list of known apps.
