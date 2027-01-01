@@ -5,7 +5,7 @@ import Workspace
 
 /// The `crew` command in a session's terminal: an agent can list, start and organize sessions
 /// (D31), through the same code as the menus. It can't keep a session, or close any but the helpers it
-/// started (D57), and only the front desk can say something to one (D60), in a turn the user began (D63). Any
+/// started (D57), and only the front desk can say something to one (D60) or close it (D66), in a turn the user began (D63). Any
 /// program on the Mac can leave a request, so each one is checked here, whoever sent it.
 extension Library {
     /// The most sessions the command starts in a minute, so a runaway agent can't flood the app.
@@ -54,13 +54,14 @@ extension Library {
         -> String
     {
         try checkWhoSpeaks(to: command, in: caller)
+        noticeReading(of: command, by: caller)
         switch command {
         case .sessions: return sessionsTable(caller: caller)
         case .projects: return projectsTable()
         case .new(let new): return try await start(new, from: caller, in: directory)
         case .helper(let helper): return try await startHelper(helper, from: caller, in: directory)
         case .helperResult(let reference): return try answer(ofHelper: reference, for: caller)
-        case .close(let reference): return try closeHelper(try session(reference, caller: caller), of: caller)
+        case .close(let reference, let unasked): return try closeHelper(try session(reference, caller: caller), of: caller, unasked: unasked)
         case .pin(let reference, let on):
             let idea = try session(reference, caller: caller)
             if (idea.pinnedAt != nil) != on { togglePin(idea) }
@@ -72,6 +73,7 @@ extension Library {
         case .waiting: return waitingList(for: caller)
         case .read(let reference): return try await lastExchange(of: try session(reference, caller: caller), for: caller)
         case .wake(let reference): return try wakeInBackground(try session(reference, caller: caller))
+        case .sleep(let reference): return try await sleepForUser(try session(reference, caller: caller), from: caller)
         case .tell(let reference, let message):
             return try await tell(try session(reference, caller: caller), message, from: caller)
         case .hear(let reference): return try await hear(try session(reference, caller: caller), from: caller)
@@ -83,6 +85,12 @@ extension Library {
         case .jobs: return jobsTable()
         case .setJob(let name, let task, let schedule): return try setJob(name: name, task: task, schedule: schedule, from: caller)
         case .changeJob(let name, let change): return try changeJob(called: name, change, from: caller)
+        case .allow(let name, let permission): return try allow(permission, jobCalled: name, from: caller)
+        case .askFirst(let name, let drafts, let pulls): return try askFirst(aboutDrafts: drafts, aboutPulls: pulls, jobCalled: name, from: caller)
+        case .pushPull(let link): return try workOnPull(link, from: caller) { try await $0.push(link, from: URL(filePath: directory)) }
+        case .replyToBot(let link, let text, let resolving):
+            return try workOnPull(link, from: caller) { try await $0.reply(to: link, text, resolving: resolving) }
+        case .pullResult(let id): return try pullResult(id, for: caller)
         case .remind(let text, let schedule): return try remind(text, schedule, from: caller)
         case .approve(let reference, let message):
             return try await approve(try session(reference, caller: caller), message, from: caller)
@@ -100,6 +108,8 @@ extension Library {
         switch command {
         case .sessions, .projects, .waiting, .read, .hear, .hearResult, .notify, .notifyResult, .helperResult, .closed, .jobs, .freeComputer, .mayUse: return
         case .helper, .close, .ready, .finished: if caller.isFrontDesk != true { return }
+        // They ask for themselves whether the user lets this job do that (D67).
+        case .pushPull, .replyToBot, .pullResult: return
         default: break
         }
         if isLocked(caller) {
@@ -260,7 +270,7 @@ extension Library {
     private func sessionsTable(caller: Idea) -> String {
         let rows = projects.flatMap { project in project.ideas.map { (project, $0) } }
         guard !rows.isEmpty else { return "No sessions." }
-        var table = [["ID", "STATUS", "AGENT", "REMOTE", "PINNED", "PROJECT", "TITLE"]]
+        var table = [["ID", "STATUS", "AGENT", "REMOTE", "PINNED", "USED", "PROJECT", "TITLE"]]
         var details: [Int: String] = [:]
         for (project, idea) in rows {
             let state = usesRemoteControl(idea) ? "on" : "off"
@@ -272,6 +282,7 @@ extension Library {
             if let parent = idea.helperOf { title += parent == caller.id ? "  (your helper)" : "  (a helper)" }
             table.append([
                 shortID(idea), status(of: idea), idea.agent.rawValue, remote, idea.pinnedAt == nil ? "no" : "yes",
+                sessions[idea.id]?.status == .working ? "now" : Self.ago.localizedString(for: min(.now, idleSince(idea.id)), relativeTo: .now),
                 project.name, title,
             ])
             if let detail = sessions[idea.id]?.detail { details[table.count - 1] = detail }

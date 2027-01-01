@@ -2,6 +2,31 @@
 
 Every release of ZombieCrew. The website's changelog and each GitHub release are made from this file, so a release needs its section here first.
 
+## 0.5.0 · 1 Jan 2027
+
+### Front Desk
+
+- At most five things wait for you, numbered 1 to 5. What you've left twice isn't brought up again.
+- Something half typed in its box no longer keeps messages from it. Your draft is set aside, and comes back.
+- If a message doesn't arrive, because Claude had something else on screen, it's sent again.
+- "Close the finished ones" works. Each has Undo, and can be reopened for 30 days.
+- It can close finished sessions without being asked, if your directions say so: "Close sessions that are finished and that I haven't used for 3 days."
+- What you write in your directions wins over how it works by default, such as five things at most.
+- When you ask it to tell you once a session is done, it now waits for that session's builds and checks too.
+
+### Jobs
+
+- You can let a job do two things without asking each time: leave drafts on a website for you to send, and keep your own pull requests up to date. Say it to the front desk or in your directions. The job's card shows it, and takes it back.
+- It never merges, sends a message or writes to a person without your yes.
+- A job leaves alone what another session is doing or has offered.
+- A report you've seen and left twice makes way for new ones.
+- Removing a job asks first, and Undo brings it back as it was.
+
+### Sessions
+
+- Sessions sleep after 3 hours again, which frees their memory. The front desk wakes them, also from your phone. Change the time in Settings.
+- The sidebar's list no longer runs behind "Needs you".
+
 ## 0.4.0 · 29 Dec 2026
 
 ### Front Desk

@@ -98,6 +98,55 @@ struct JobsTests {
         #expect(!job.rounds[0].isAnswered)
     }
 
+    @Test("With three waiting, one they've seen and left on two visits makes way, so the job goes on")
+    func makesWay() {
+        let start = date("2026-12-31 09:00")
+        func hours(_ count: Double) -> Date { start.addingTimeInterval(count * 3600) }
+        var job = Job(name: "Team asks", task: "x")
+        for number in 1...3 {
+            var round = Job.Round(id: UUID())
+            round.bring("Report \(number)", isSeen: number < 3, at: start)
+            job.rounds.append(round)
+        }
+        #expect(job.isFull && job.skipped == nil)
+        // Back and forth about it is one visit.
+        for minutes in [10.0, 20, 70, 80, 90] { job.rounds[1].leave(at: hours(minutes / 60)) }
+        #expect(job.rounds[1].timesLeft == 1 && job.isFull)
+        job.rounds[1].leave(at: hours(4))
+        #expect(job.skipped(at: hours(4.1)) == nil, "they may be about to answer it")
+        #expect(job.skipped(at: hours(4.2))?.report == "Report 2")
+        // One they can't have seen isn't left, however often they come back.
+        for hour in 5...9 { job.rounds[2].leave(at: hours(Double(hour))) }
+        #expect(job.rounds[2].timesLeft == nil)
+        // With room for more, nothing has to go.
+        job.rounds.removeFirst()
+        #expect(job.skipped(at: hours(9)) == nil && !job.isFull)
+        // What's new starts over.
+        job.rounds[0].bring("Again", isSeen: true, at: hours(10))
+        #expect(job.rounds[0].timesLeft == nil && job.rounds[0].leftAt == nil)
+    }
+
+    @Test("What a job may do without asking is added and taken back, and saved with it (D67)")
+    func permissions() throws {
+        var job = Job(name: "Team asks", task: "x")
+        job.allow(.drafts(on: "app.slack.com"))
+        job.allow(.drafts(on: "mail.example.com"))
+        job.allow(.drafts(on: "app.slack.com"))
+        job.allow(.pullRequests)
+        #expect(job.draftsOn == ["app.slack.com", "mail.example.com"] && job.updatesPulls == true)
+        #expect(try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(job)) == job)
+        job.askFirst(aboutDrafts: true, aboutPulls: false)
+        #expect(job.draftsOn == nil && job.updatesPulls == true)
+        job.askFirst(aboutDrafts: false, aboutPulls: true)
+        #expect(job.updatesPulls == nil)
+    }
+
+    @Test("A website is one website", arguments: [
+        ("app.slack.com", "app.slack.com"), ("https://App.Slack.com/client/T1/C1", "app.slack.com"), ("com", nil), ("*.slack.com", nil), ("slack com", nil), ("", nil),
+        ("localhost", nil), ("a.com'); alert(1); ('", nil), ("user@mail.example.com", nil), ("-a.com", nil),
+    ])
+    func website(_ given: String, _ wanted: String?) { #expect(Job.website(from: given) == wanted) }
+
     @Test("A job's name is always one folder", arguments: [
         ("Team asks", "Team asks"), ("X / LinkedIn", "X - LinkedIn"), ("../../etc", "etc"), (".hidden", "hidden"), ("a:b\\c\n", "a-b-c-"),
     ])

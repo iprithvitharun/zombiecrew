@@ -8,7 +8,7 @@ extension Library {
     // MARK: Sleeping
 
     /// How long a session has to be idle, or nil when they never sleep.
-    private var sleepsAfter: TimeInterval? {
+    var sleepsAfter: TimeInterval? {
         let hours = UserDefaults.standard.double(forKey: SettingsKey.sleepAfterHours)
         return hours > 0 ? hours * 3600 : nil
     }
@@ -30,6 +30,23 @@ extension Library {
                 notice = Notice(message: String(localized: "It's running \(server.name), which would stop too. Stop that first."))
             }
         }
+    }
+
+    /// `crew sleep` from the front desk: the user wants its memory back (D68).
+    func sleepForUser(_ idea: Idea, from caller: Idea) async throws(ControlError) -> String {
+        guard caller.isFrontDesk == true else { throw ControlError("Only the front desk can put another session to sleep.") }
+        guard idea.isFrontDesk != true, let session = sessions[idea.id] else { throw ControlError("The front desk stays awake.") }
+        guard !session.canStart else { return "“\(idea.title)” is asleep already." }
+        await lookForServers()
+        guard canSleep(idea.id), !isWatched(idea.id) else {
+            let reason =
+                if session.status == .working { "it's still working" } else if session.openQuestion != nil || session.status == .needsYou { "it asks the user something" }
+                else if idea.pinnedAt != nil { "the user has pinned it, to keep it awake" } else if isWatched(idea.id) || session.isBeingTypedIn { "the user has it in front of them" }
+                else { "something it started is running or set for later, and would stop" }
+            throw ControlError("“\(idea.title)” stays awake: \(reason).")
+        }
+        session.sleep()
+        return "“\(idea.title)” goes to sleep. `crew tell` or `crew wake` brings it back where it was."
     }
 
     /// Everything that can sleep now, but the session you're in.

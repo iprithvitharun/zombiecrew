@@ -56,8 +56,8 @@ enum SessionRole {
     case usual
     case frontDesk
     case helper(HelperOrder)
-    /// One round of a job (D62).
-    case round(Job)
+    /// One round of a job (D62). `taken`: what other sessions have in hand, so it isn't done twice (D66).
+    case round(Job, taken: [String])
 }
 
 /// The app's state: projects, their ideas, and each idea's live session. One per app.
@@ -140,6 +140,12 @@ final class Library {
     @ObservationIgnored var knownStuck: Set<UUID> = []
     /// The sessions the front desk is waiting to hear from (D60).
     @ObservationIgnored var heard: [String: HearRun] = [:]
+    /// What rounds have the app do to pull requests, and how that went (D67).
+    @ObservationIgnored var pullRuns: [String: PullRun] = [:]
+    /// Rounds of a job that Undo brings back, until they're open again.
+    @ObservationIgnored var comingBack: Set<UUID> = []
+    /// When the front desk last read what another session says.
+    @ObservationIgnored var deskReadAt = Date.distantPast
     /// Sessions writing a note for the conversation that takes over (D58).
     var handovers: [UUID: HandoverRun] = [:]
     /// Sessions waiting for a Remote Control change to reach Claude: it's typed in once they're between
@@ -537,7 +543,7 @@ final class Library {
             let place =
                 switch role {
                 case .frontDesk: AppPaths.frontDesk
-                case .round(let job): AppPaths.folder(ofJob: job.name)
+                case .round(let job, _): AppPaths.folder(ofJob: job.name)
                 case .usual, .helper: AppPaths.workspace
                 }
             if project.kind == .quick { try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
@@ -551,12 +557,12 @@ final class Library {
         case .frontDesk:
             made.title = Self.frontDeskName
             made.isFrontDesk = true
-        case .round(let job):
+        case .round(let job, let taken):
             // Several can be open at once, so it's called after its time too.
             let day = Date.now.formatted(.dateTime.weekday(.abbreviated))
             made.title = "\(job.name), \(day) \(Date.now.formatted(date: .omitted, time: .shortened))"
             made.jobID = job.id
-            made.task = AgentLauncher.roundTask(for: job)
+            made.task = AgentLauncher.roundTask(for: job, taken: taken)
         case .helper(let order):
             made.helperOf = order.callerID
             made.jobID = order.jobID
@@ -646,8 +652,8 @@ final class Library {
     /// real folder only stops: its folder stays exactly where it is (D42).
     /// `message` replaces the usual notice when it wasn't you who closed it (D57). It still offers Undo, but
     /// leaves ⌘Z alone, which is for what you did.
-    /// `quietly` says nothing at all, for a job's round that's over.
-    func close(_ idea: Idea, saying message: String? = nil, quietly: Bool = false) {
+    /// `quietly` says nothing at all, for a job's round that's over. `keepsReport`: what it had for you is unanswered.
+    func close(_ idea: Idea, saying message: String? = nil, quietly: Bool = false, keepsReport: Bool = false) {
         guard let project = project(containing: idea.id) else { return }
         // Closing the one session on screen goes back to the others, not to whichever is next.
         if layout == .focus, selectedIdea?.id == idea.id { layout = .grid }
@@ -663,7 +669,8 @@ final class Library {
         forgetHelpers(of: idea.id)
         update(project.id) { $0.ideas.removeAll { $0.id == idea.id } }
         guard Copies.isDisposable(idea, of: project) else {
-            let closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
+            var closed = ClosedIdea(idea: idea, projectID: project.id, trashedPath: nil)
+            if keepsReport { closed.keepsReport = true }
             remember(closed)
             scheduleSave()
             if !quietly { sayClosed(closed, message) }
@@ -856,7 +863,12 @@ final class Library {
     private func remember(_ closed: ClosedIdea) {
         closedIdeas.removeAll { $0.id == closed.id }
         // Of a job's rounds the last one is enough: they'd push out the sessions you closed yourself.
-        if closed.idea.isRound { closedIdeas.removeAll { $0.idea.isRound && $0.idea.jobID == closed.idea.jobID } }
+        // Those with something unanswered stay, up to a few.
+        if closed.idea.isRound {
+            let rounds = closedIdeas.filter { $0.idea.isRound && $0.idea.jobID == closed.idea.jobID }
+            let kept = rounds.filter { $0.keepsReport == true }.prefix(ClosedIdea.mostReports - (closed.keepsReport == true ? 1 : 0))
+            closedIdeas.removeAll { old in rounds.contains { $0.id == old.id } && !kept.contains { $0.id == old.id } }
+        }
         closedIdeas.insert(closed, at: 0)
         let cutoff = Date.now.addingTimeInterval(-ClosedIdea.keptFor)
         let dropped = closedIdeas.enumerated().filter { $0.offset >= ClosedIdea.limit || $0.element.closedAt < cutoff }
@@ -1265,6 +1277,7 @@ final class Library {
                     if let id = event.sessionID { self?.sessions[event.ideaID]?.handle(.session(id: id)) }
                     if let prompt = event.prompt {
                         self?.sessions[event.ideaID]?.promptsTaken += 1
+                        self?.noticeArrival(of: prompt, in: event.ideaID)
                         self?.sessions[event.ideaID]?.lastPrompt = AgentLauncher.withoutHelperRules(prompt)
                         self?.nameBlankSession(event.ideaID, from: prompt)
                     }
@@ -1546,7 +1559,7 @@ enum SettingsKey {
     static func register() {
         UserDefaults.standard.register(defaults: [
             defaultAgent: AgentKind.claude.rawValue, remoteControl: true, skipPermissions: false, shareUsage: true,
-            holdSpaceToTalk: true, sleepAfterHours: 24.0, helpers: 3, reopensItself: true, showsJobs: true,
+            holdSpaceToTalk: true, sleepAfterHours: 3.0, helpers: 3, reopensItself: true, showsJobs: true,
         ])
     }
 }

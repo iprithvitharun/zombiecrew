@@ -202,13 +202,17 @@ Milestones are defined in [architecture.md](architecture.md#milestones). Every m
 - [ ] A helper in its own copy with real Claude: tested with a stand-in. Prithvi's own app won't ask about trust, because the folder that holds the copies is trusted already
 - [ ] Live with it: are sessions filed right, and does Claude start helpers at the right moments?
 
-## Front desk (D60–D64)
+## Front desk (D60–D68)
 - [x] `crew waiting`, `read`, `wake`, `tell`, `hear`, `closed` and `reopen`, tested with real Claude in auto mode
 - [x] Messages wait for a busy session, and wake a sleeping one
-- [x] Sessions sleep after a day, and recent ones start with the app
+- [x] Sessions sleep after 3 hours, and those used since start with the app (D68)
 - [x] The app opens again after a crash
 - [ ] On the phone: does a session that was woken come back in the same place?
 - [ ] Live with it for a week: does it pass things on in the right words, to the right session?
+- [x] After two real days: five things at most, a draft doesn't hold up messages, Undo for a removed job (D66)
+- [x] A job may leave drafts and update your own pull requests, when you say so (D67)
+- [x] The front desk puts sessions to sleep, and closes old ones by itself if your directions say so (D68)
+- [ ] D67 in real use: do the drafts stay in Slack, and does it push only what it should?
 - [x] Directions, jobs and their rounds, with a lock on sending until a yes (D62, D63), tested with real Claude in auto mode
 - [x] A notification that gets through: `crew notify`
 - [x] A new conversation every day (D64)

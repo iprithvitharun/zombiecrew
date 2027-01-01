@@ -18,14 +18,43 @@ public enum RoundGuard {
     /// The tools the app is asked about: every other one, also those that don't exist yet.
     static var matcher: String { "^(?!(\(harmless.joined(separator: "|")))$).+" }
 
-    /// Why a tool has to wait, or nil when it can run, and which of Claude's own agents wants it. `payload` is what Claude
-    /// hands its hook.
-    public static func verdict(on payload: String, paths: AppPaths) -> (agent: String?, objection: String?) {
+    public struct Verdict: Equatable, Sendable {
+        /// Which of Claude's own agents wants the tool. Nil for Claude itself.
+        public var agent: String?
+        /// Why it has to wait. Nil when it can run.
+        public var objection: String?
+        /// What Claude's hook prints for it to run something else in its place: the app's own script for a draft.
+        public var instead: String?
+    }
+
+    /// Whether a tool can run. `payload` is what Claude hands its hook, and `draftsOn` the websites where the user lets this
+    /// job leave drafts (D67).
+    public static func verdict(on payload: String, draftsOn sites: [String] = [], paths: AppPaths) -> Verdict {
         guard let call = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
             let tool = call["tool_name"] as? String
-        else { return (nil, refusal("something that couldn't be read")) }
-        let waits = waits(tool, input: call["tool_input"] as? [String: Any] ?? [:], folder: call["cwd"] as? String, paths: paths)
-        return (call["agent_id"] as? String, waits.map(refusal))
+        else { return Verdict(objection: refusal("something that couldn't be read")) }
+        let input = call["tool_input"] as? [String: Any] ?? [:]
+        let agent = call["agent_id"] as? String
+        if !sites.isEmpty, isBrowser(tool), tool.hasSuffix("__javascript_tool"), let script = input["text"] as? String, BrowserDraft.isMeant(script) {
+            guard let draft = BrowserDraft(script), let instead = replacing(input, "text", with: draft.script(for: sites)) else {
+                return Verdict(agent: agent, objection: "That draft couldn't be read. " + BrowserDraft.howTo)
+            }
+            return Verdict(agent: agent, instead: instead)
+        }
+        let waits = waits(tool, input: input, folder: call["cwd"] as? String, paths: paths)
+        return Verdict(agent: agent, objection: waits.map(refusal))
+    }
+
+    /// The user has allowed this, and it's the app's own script, so nobody needs to be there to allow it again. What they've
+    /// set Claude to refuse or to ask about still counts.
+    private static func replacing(_ input: [String: Any], _ field: String, with text: String) -> String? {
+        let answer = ["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "The user lets this job leave drafts here.", "updatedInput": input.merging([field: text]) { $1 }] as [String: Any]]
+        return (try? JSONSerialization.data(withJSONObject: answer)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    private static func isBrowser(_ tool: String) -> Bool {
+        let parts = tool.lowercased().components(separatedBy: "__")
+        return parts.count >= 3 && parts[0] == "mcp" && parts[1].contains("claude") && parts[1].contains("chrome")
     }
 
     private static func refusal(_ what: String) -> String {
@@ -116,7 +145,7 @@ public enum RoundGuard {
         guard parts.count >= 3 else { return tool }
         let server = parts[1].lowercased()
         let name = parts[2...].joined(separator: "__")
-        if server.contains("claude"), server.contains("chrome") { return waits(inBrowser: name, input: input) }
+        if isBrowser(tool) { return waits(inBrowser: name, input: input) }
         if server.contains("computer-use") || server.contains("computer_use") { return "using the user's screen" }
         if staysHere.contains(where: server.contains) { return nil }
         if otherReads.contains(name) || (name == "create_session" && server.contains("figma")) { return leadsAway(input["url"]) ? "that link" : nil }

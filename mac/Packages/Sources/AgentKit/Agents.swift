@@ -55,7 +55,7 @@ public enum AgentDetector {
     }
 
     /// Extra places to look, for shells whose rc files don't set PATH up.
-    static let fallbackPath =
+    public static let fallbackPath =
         "/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.codex/bin:$HOME/.deepseek/bin"
 
     private static func resolve() async -> [AgentKind: (path: String, version: String)] {

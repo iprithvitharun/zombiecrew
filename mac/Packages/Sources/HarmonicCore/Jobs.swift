@@ -86,6 +86,10 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
     public var isReminder: Bool?
     /// Made from the user's directions, so a change to those can change it or take it away.
     public var isFromDirections: Bool?
+    /// Websites where it may leave a message typed and unsent without asking, such as "app.slack.com" (D67).
+    public var draftsOn: [String]?
+    /// It may push to the user's own open pull requests, and answer review bots there, without asking (D67).
+    public var updatesPulls: Bool?
     /// Those that aren't over, oldest first: one can be looking while others wait for the user or do what they answered.
     public var rounds: [Round] = []
     /// How the last round ended, in its own words.
@@ -107,9 +111,16 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
 
     /// What waits for the user, oldest first.
     public var reports: [String] { rounds.compactMap(\.report) }
-    /// With this many reports unanswered, the job looks no further by itself.
+    /// With this many reports unanswered, the job looks no further by itself, unless one of them makes way.
     public static let mostReports = 3
-    public var isFull: Bool { reports.count >= Self.mostReports }
+    public var isFull: Bool { reports.count >= Self.mostReports && skipped == nil }
+    /// With that many, the oldest one makes way that the user has seen and left twice (D66).
+    public var skipped: Round? { skipped(at: .now) }
+    public func skipped(at now: Date) -> Round? {
+        guard reports.count >= Self.mostReports else { return nil }
+        // Not while they're still at the front desk: they may be about to answer it.
+        return rounds.first { $0.report != nil && $0.timesLeft ?? 0 >= 2 && now.timeIntervalSince($0.leftAt ?? now) > 600 }
+    }
 
     public static let longestName = 40
 
@@ -138,6 +149,9 @@ extension Job {
         public var reportedAt: Date?
         /// When they could first have read it. What they said before that is no answer to it.
         public var shownAt: Date?
+        /// How often they've come back to the front desk since they could read it, and left it, and when last.
+        public private(set) var timesLeft: Int?
+        public private(set) var leftAt: Date?
         /// The user asked for it, so they hear how it went, also when it found nothing.
         public var isAskedFor: Bool?
         /// The user stopped it, so the app doesn't start it again by itself.
@@ -154,6 +168,48 @@ extension Job {
         public var isAnswered: Bool { reportedAt != nil && report == nil }
 
         /// Nothing waits for the user any more.
-        public mutating func forgetReport() { (report, reportedAt, shownAt) = (nil, nil, nil) }
+        public mutating func forgetReport() { (report, reportedAt, shownAt, timesLeft, leftAt) = (nil, nil, nil, nil, nil) }
+
+        /// They're at the front desk again. Going back and forth about it is one visit, so it counts once an hour.
+        public mutating func leave(at now: Date = .now) {
+            guard report != nil, let last = leftAt ?? shownAt, now.timeIntervalSince(last) > 3600 else { return }
+            (timesLeft, leftAt) = ((timesLeft ?? 0) + 1, now)
+        }
+
+        /// A new report, which they've seen already if they have its session in front of them.
+        public mutating func bring(_ text: String, isSeen: Bool, at now: Date = .now) {
+            forgetReport()
+            (report, reportedAt, shownAt) = (text, now, isSeen ? now : nil)
+        }
+    }
+}
+
+extension Job {
+    /// What the user lets a job do without asking each time (D67). Everything else waits for a yes.
+    public enum Permission: Equatable, Sendable {
+        /// Leave a message typed and unsent on this website.
+        case drafts(on: String)
+        /// Push to their own open pull requests, and answer review bots there.
+        case pullRequests
+    }
+
+    public mutating func allow(_ permission: Permission) {
+        switch permission {
+        case .drafts(let site): draftsOn = ((draftsOn ?? []).filter { $0 != site } + [site]).sorted()
+        case .pullRequests: updatesPulls = true
+        }
+    }
+
+    /// Asks first again, about drafts anywhere or about pull requests.
+    public mutating func askFirst(aboutDrafts: Bool, aboutPulls: Bool) {
+        if aboutDrafts { draftsOn = nil }
+        if aboutPulls { updatesPulls = nil }
+    }
+
+    /// "app.slack.com" from what's written for a website, or nil when it isn't one. It's that one only, not
+    /// the others whose names end the same.
+    public static func website(from text: String) -> String? {
+        let site = text.lowercased().trimmingCharacters(in: .whitespaces).replacing(/^https?:\/\//, with: "").prefix { !"/?#".contains($0) }
+        return site.wholeMatch(of: /([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}/) == nil ? nil : String(site)
     }
 }

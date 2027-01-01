@@ -226,8 +226,42 @@ extension Library {
     /// they have walked away from still shows what they looked at last.
     func isWatched(_ ideaID: UUID) -> Bool { NSApp.isActive && selectedIdea?.id == ideaID && Presence.isAtMac }
 
-    /// `crew close`: only a session's own helpers, and not one the user has taken over.
-    func closeHelper(_ helper: Idea, of caller: Idea) throws(ControlError) -> String {
+    /// `crew close` from the front desk: the user asked for it, in this turn. It can be reopened for 30 days.
+    /// `unasked` is one it chose itself, because they let it tidy up (D68). Then it has to be plain that they're done
+    /// with it.
+    private func closeForUser(_ idea: Idea, unasked: Bool) throws(ControlError) -> String {
+        guard idea.isFrontDesk != true, let session = sessions[idea.id] else { throw ControlError("The front desk stays open.") }
+        if unasked {
+            if let question = session.openQuestion { throw ControlError("“\(idea.title)” still asks the user: \(question)\nSo it stays, unless they say to close it.") }
+            guard idleSince(idea.id).timeIntervalSinceNow < -Self.stillInUse else { throw ControlError("The user had “\(idea.title)” open in the last day, so it stays, unless they say to close it.") }
+            guard !session.turn.isPausedByLimit, idea.helperOf == nil, let project = project(containing: idea.id), !Copies.isDisposable(idea, of: project) else {
+                throw ControlError("“\(idea.title)” may have work that isn't anywhere else yet, so it stays, unless the user says to close it.")
+            }
+        }
+        if jobRound(idea.id)?.round.report != nil {
+            throw ControlError("“\(idea.title)” has something that waits for the user. Pass on their no with `crew tell`, and it closes by itself.")
+        }
+        if session.isPreparing || session.status == .working { throw ControlError("“\(idea.title)” is still working, so it was left open. The user can close it in the app.") }
+        if session.status == .needsYou, session.openQuestion == nil {
+            throw ControlError("“\(idea.title)” is in the middle of something, and asks the user: \(session.detail ?? "it needs them"). They can answer or close it in the app.")
+        }
+        guard idea.pinnedAt == nil else { throw ControlError("The user has pinned “\(idea.title)” to keep it. If they mean it, run `crew unpin \(shortID(idea))` first.") }
+        guard !session.isBeingTypedIn, !isWatched(idea.id) else { throw ControlError("The user has “\(idea.title)” in front of them, so leave it to them.") }
+        guard !session.hasSomethingGoing else {
+            throw ControlError("Something “\(idea.title)” started is still running or set for later, and would stop. Tell the user: they can close it in the app.")
+        }
+        let asked = session.openQuestion ?? session.offer
+        close(idea, saying: String(localized: "Front Desk closed “\(idea.title)”"))
+        return "Closed “\(idea.title)”. `crew reopen \(shortID(idea))` brings it back, for 30 days." + (asked.map { "\nIt had asked: \($0)" } ?? "")
+    }
+
+    /// The front desk leaves one alone that was used since, unless it's told to close it.
+    private static let stillInUse: TimeInterval = 24 * 3600
+
+    /// `crew close`: only a session's own helpers, and not one the user has taken over. The front desk can close any
+    /// session, when the user says so or lets it choose.
+    func closeHelper(_ helper: Idea, of caller: Idea, unasked: Bool) throws(ControlError) -> String {
+        if caller.isFrontDesk == true { return try closeForUser(helper, unasked: unasked) }
         guard helper.helperOf == caller.id else {
             throw ControlError("You can only close helpers this session started, and not once the user has carried on in them. The user closes other sessions in the app.")
         }

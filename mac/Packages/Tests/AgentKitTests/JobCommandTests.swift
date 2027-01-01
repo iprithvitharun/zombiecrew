@@ -30,6 +30,47 @@ struct JobCommandTests {
         #expect(try parsed("job", "pause", "Team asks") == .changeJob(name: "Team asks", .pause))
     }
 
+    @Test("A job can be let do two things without asking, and nothing wider (D67)")
+    func permissions() throws {
+        #expect(try parsed("job", "allow", "Team asks", "drafts", "https://app.slack.com/client") == .allow(job: "Team asks", .drafts(on: "app.slack.com")))
+        #expect(try parsed("job", "allow", "PRs", "pull-requests") == .allow(job: "PRs", .pullRequests))
+        #expect(try parsed("job", "ask-first", "PRs") == .askFirst(job: "PRs", aboutDrafts: true, aboutPulls: true))
+        #expect(try parsed("job", "ask-first", "PRs", "drafts") == .askFirst(job: "PRs", aboutDrafts: true, aboutPulls: false))
+        for words in [
+            ["job", "allow"], ["job", "allow", "X"], ["job", "allow", "X", "everything"], ["job", "allow", "X", "drafts"], ["job", "allow", "X", "drafts", "com"], ["job", "allow", "X", "merge"],
+            ["job", "allow", "X", "drafts", "*.slack.com"], ["job", "allow", "X", "pull-requests", "merge"], ["job", "ask-first"], ["job", "ask-first", "X", "all"],
+        ] { #expect(throws: ControlError.self, "\(words)") { try ControlCommand.parse(words) } }
+        var job = Job(name: "Team asks", task: "Read #asks")
+        #expect(!AgentLauncher.roundTask(for: job).contains("without asking") && !AgentLauncher.roundTask(for: job).contains("draft(\"TEXT\")"))
+        job.allow(.drafts(on: "app.slack.com"))
+        job.allow(.pullRequests)
+        let task = AgentLauncher.roundTask(for: job)
+        #expect(task.contains("app.slack.com") && task.contains(#"draft("TEXT")"#) && task.contains("crew pr push LINK"))
+    }
+
+    @Test("A round's work on a pull request names it by its link")
+    func pulls() throws {
+        let pull = try #require(PullRequests.Link("https://github.com/acme/site/pull/12"))
+        let comment = try #require(PullRequests.Link("https://github.com/acme/site/pull/12#discussion_r345"))
+        #expect(pull.repository == "acme/site" && pull.number == 12 && pull.comment == nil && comment.comment == 345)
+        #expect(PullRequests.Link("https://github.com/acme/site/pull/12/files#r345")?.comment == 345)
+        #expect(try parsed("pr", "push", "https://github.com/acme/site/pull/12") == .pushPull(pull))
+        #expect(try parsed("pr", "reply", "--resolve", "https://github.com/acme/site/pull/12#discussion_r345", "Fixed", "in", "abc") == .replyToBot(comment, text: "Fixed in abc", resolving: true))
+        #expect(try parsed("pr", "reply", "https://github.com/acme/site/pull/12#discussion_r345", "No") == .replyToBot(comment, text: "No", resolving: false))
+        for words in [
+            ["pr"], ["pr", "push"], ["pr", "push", "12"], ["pr", "push", "--force", "https://github.com/acme/site/pull/12"], ["pr", "push", "https://github.com/acme/site/pull/12", "main"],
+            ["pr", "merge", "https://github.com/acme/site/pull/12"], ["pr", "reply", "https://github.com/acme/site/pull/12#discussion_r345"], ["pr", "push", "http://github.com/acme/site/pull/12"],
+            ["pr", "push", "https://github.com/acme/site/pull/12;x"], ["pr", "push", "https://github.com/acme/../pull/12/x/y"],
+        ] { #expect(throws: ControlError.self, "\(words)") { try ControlCommand.parse(words) } }
+    }
+
+    @Test("A round hears what other sessions have in hand (D66)")
+    func inHand() {
+        let task = AgentLauncher.roundTask(for: Job(name: "PRs", task: "Look at my PRs"), taken: ["“Fix icon” offers: push it"])
+        #expect(task.contains("Other sessions have these in hand") && task.contains("- “Fix icon” offers: push it"))
+        #expect(!AgentLauncher.roundTask(for: Job(name: "PRs", task: "x")).contains("in hand"))
+    }
+
     @Test("A reminder is a time and some words")
     func remind() throws {
         #expect(try parsed("remind", "--in", "20m", "Call", "back") == .remind(text: "Call back", .once(now.addingTimeInterval(1200))))

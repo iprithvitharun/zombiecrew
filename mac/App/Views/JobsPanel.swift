@@ -91,12 +91,13 @@ private struct DirectionsBox: View {
 private struct JobCard: View {
     @Environment(Library.self) private var library
     let job: Job
+    @State private var isRemoving = false
 
     var body: some View {
         let isLooking = job.rounds.contains { $0.isLooking && library.sessions[$0.id]?.status == .working }
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.s) {
-                Text(job.name).textStyle(.bodyStrong).lineLimit(1)
+                Text(job.name).textStyle(.bodyStrong).lineLimit(1).help(job.task)
                 Spacer(minLength: Spacing.s)
                 Menu {
                     if job.isReminder != true {
@@ -108,8 +109,14 @@ private struct JobCard: View {
                     if FileManager.default.fileExists(atPath: notes.path) {
                         Button("Open Its Notes") { NSWorkspace.shared.open(notes) }
                     }
+                    if job.draftsOn != nil {
+                        Button("Ask Me Before Drafts") { library.updateJob(job.id) { $0.askFirst(aboutDrafts: true, aboutPulls: false) } }
+                    }
+                    if job.updatesPulls == true {
+                        Button("Ask Me Before Updating Pull Requests") { library.updateJob(job.id) { $0.askFirst(aboutDrafts: false, aboutPulls: true) } }
+                    }
                     Divider()
-                    Button("Remove") { library.removeJob(job.id) }
+                    Button("Remove…") { isRemoving = true }
                 } label: {
                     Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
                 }
@@ -120,6 +127,9 @@ private struct JobCard: View {
                 .help("Run it now, pause it, open its notes, or remove it")
             }
             Text(times).textStyle(.detail).fixedSize(horizontal: false, vertical: true)
+            if let may = Library.permissions(of: job) {
+                Text("Without asking, it may \(may).").textStyle(.detail).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(job.rounds) { RoundRow(id: $0.id) }
             if job.rounds.isEmpty, let result = job.result {
                 Text("Last time: \(result)").textStyle(.detail).lineLimit(3).help(result)
@@ -129,7 +139,12 @@ private struct JobCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quinary, in: Shapes.small)
         .opacity(job.isPaused == true ? 0.6 : 1)
-        .help(job.task)
+        .confirmationDialog("Remove “\(job.name)”?", isPresented: $isRemoving) {
+            Button("Remove", role: .destructive) { library.removeJob(job.id) }
+            if job.schedule != nil, job.isPaused != true { Button("Pause Instead") { library.setPaused(true, job.id) } }
+        } message: {
+            Text(job.isReminder == true ? "You won't be reminded." : "It stops running, and what it has waiting for you closes. Its notes stay.")
+        }
     }
 
     private var notes: URL { AppPaths.folder(ofJob: job.name).appending(path: AppPaths.notesName) }

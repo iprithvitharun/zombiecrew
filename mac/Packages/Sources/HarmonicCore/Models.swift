@@ -150,6 +150,8 @@ public struct ClosedIdea: Codable, Hashable, Identifiable, Sendable {
     /// Where its copy went in the Trash; nil when there was no copy to keep.
     public var trashedPath: String?
     public var closedAt: Date
+    /// A job's round that closed with something unanswered, so newer rounds don't take its place.
+    public var keepsReport: Bool?
 
     public var id: UUID { idea.id }
 
@@ -162,5 +164,7 @@ public struct ClosedIdea: Codable, Hashable, Identifiable, Sendable {
 
     /// How many are kept, and for how long.
     public static let limit = 50
+    /// How many of those are one job's rounds with something unanswered.
+    public static let mostReports = 5
     public static let keptFor: TimeInterval = 30 * 24 * 60 * 60
 }

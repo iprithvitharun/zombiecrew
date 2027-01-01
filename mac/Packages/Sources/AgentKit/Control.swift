@@ -2,8 +2,8 @@ import Foundation
 import HarmonicCore
 
 /// What the `crew` command in a session's terminal asks the app to do (D31): list, start and
-/// organize sessions. Only the front desk can say something to another session (D60), and a session can
-/// only close the helpers it started itself (D57).
+/// organize sessions. Only the front desk can say something to another session (D60) or close it (D66), and any
+/// other session can only close the helpers it started itself (D57).
 public enum ControlCommand: Equatable, Sendable {
     case sessions
     case projects
@@ -12,7 +12,8 @@ public enum ControlCommand: Equatable, Sendable {
     case helper(NewSession)
     /// The caller waits for a helper: has it answered?
     case helperResult(session: String)
-    case close(session: String)
+    /// `unasked`: the front desk chose it, because the user lets it tidy up (D68).
+    case close(session: String, unasked: Bool = false)
     case pin(session: String, on: Bool)
     case remoteControl(session: String, on: Bool)
     case addProject(path: String)
@@ -22,6 +23,8 @@ public enum ControlCommand: Equatable, Sendable {
     case read(session: String)
     /// Starts a session that's asleep, so it can be opened from the phone again.
     case wake(session: String)
+    /// The front desk puts one to sleep when the user asks, which frees its memory (D68).
+    case sleep(session: String)
     /// The front desk passes on what the user said.
     case tell(session: String, message: String)
     /// The front desk waits for what a session says as its turn ends.
@@ -37,6 +40,9 @@ public enum ControlCommand: Equatable, Sendable {
     case jobs
     case setJob(name: String, task: String, schedule: JobSchedule?)
     case changeJob(name: String, JobChange)
+    /// The user lets a job do something without asking each time, or takes that back (D67).
+    case allow(job: String, Job.Permission)
+    case askFirst(job: String, aboutDrafts: Bool, aboutPulls: Bool)
     /// The front desk says it to the user at that time.
     case remind(text: String, JobSchedule)
     /// The front desk passes on the user's yes to what a round has ready (D63).
@@ -45,6 +51,11 @@ public enum ControlCommand: Equatable, Sendable {
     case ready
     /// A round is over. Nothing waits for the user.
     case finished(result: String)
+    /// A round pushes to one of the user's own pull requests, or answers a review bot there (D67).
+    case pushPull(PullRequests.Link)
+    case replyToBot(PullRequests.Link, text: String, resolving: Bool)
+    /// Is that done?
+    case pullResult(id: String)
     /// A round's session is about to use a tool: may it?
     case mayUse(payload: String)
     /// A session was refused the computer because another one has it.
@@ -110,11 +121,12 @@ public enum ControlCommand: Equatable, Sendable {
             case "notify": .notify
             default: .closed
             }
-        case "read", "wake", "hear", "reopen":
+        case "read", "wake", "sleep", "hear", "reopen":
             guard rest.count == 1, !rest[0].isEmpty else { throw ControlError("usage: crew \(verb) SESSION") }
             return switch verb {
             case "read": .read(session: rest[0])
             case "wake": .wake(session: rest[0])
+            case "sleep": .sleep(session: rest[0])
             case "hear": .hear(session: rest[0])
             default: .reopen(session: rest[0])
             }
@@ -143,6 +155,11 @@ public enum ControlCommand: Equatable, Sendable {
                 throw ControlError("usage: crew remind --in 20m|--at 18:00 [--on 2026-12-31 | --days weekdays] \"WHAT TO REMIND THEM OF\"")
             }
             return .remind(text: text, schedule)
+        case "pr": return try parsePull(rest)
+        case "pr-result":
+            // Asked by the command itself while it waits, so it isn't in the usage.
+            guard rest.count == 1 else { throw ControlError(usage) }
+            return .pullResult(id: rest[0])
         case "guard":
             // Asked by the hook in a round's session, so it isn't in the usage.
             guard rest.count == 1 else { throw ControlError(usage) }
@@ -158,8 +175,9 @@ public enum ControlCommand: Equatable, Sendable {
             guard rest.count == 1 else { throw ControlError(usage) }
             return .helperResult(session: rest[0])
         case "close":
-            guard rest.count == 1 else { throw ControlError("usage: crew close SESSION") }
-            return .close(session: rest[0])
+            let names = rest.filter { $0 != "--unasked" }
+            guard names.count == 1, rest.count <= 2 else { throw ControlError("usage: crew close [--unasked] SESSION") }
+            return .close(session: names[0], unasked: names.count != rest.count)
         case "pin", "unpin":
             guard rest.count == 1 else { throw ControlError("usage: crew \(verb) SESSION") }
             return .pin(session: rest[0], on: verb == "pin")
@@ -194,7 +212,8 @@ public enum ControlCommand: Equatable, Sendable {
             guard rest.count == 1, let name = Job.name(from: rest[0]) else { throw ControlError("usage: crew job \(verb) NAME") }
             return .changeJob(name: name, change)
         }
-        guard verb == "set" else { throw ControlError("Unknown: crew job \(verb). Use set, run, pause, resume or remove.") }
+        if verb == "allow" || verb == "ask-first" { return try parsePermission(rest, isGiven: verb == "allow") }
+        guard verb == "set" else { throw ControlError("Unknown: crew job \(verb). Use set, run, pause, resume, remove, allow or ask-first.") }
         guard let first = rest.first, !first.hasPrefix("-"), let name = Job.name(from: first) else {
             throw ControlError("The job's name comes first: \(example)")
         }
@@ -204,6 +223,38 @@ public enum ControlCommand: Equatable, Sendable {
         guard !task.isEmpty else { throw ControlError("Say what the job does: \(example)") }
         guard task.count <= maxTask else { throw ControlError("That's too long: keep it under \(maxTask) characters.") }
         return .setJob(name: name, task: task, schedule: schedule)
+    }
+
+    private static func parsePermission(_ arguments: [String], isGiven: Bool) throws(ControlError) -> ControlCommand {
+        let usage = isGiven ? "usage: crew job allow NAME drafts WEBSITE, or crew job allow NAME pull-requests" : "usage: crew job ask-first NAME [drafts|pull-requests]"
+        guard let name = arguments.first.flatMap(Job.name(from:)) else { throw ControlError(usage) }
+        switch (Array(arguments.dropFirst()), isGiven) {
+        case (["pull-requests"], true): return .allow(job: name, .pullRequests)
+        case (let words, true) where words.count == 2 && words[0] == "drafts":
+            guard let site = Job.website(from: words[1]) else { throw ControlError("“\(words[1])” isn't a website. Write it as in its address, such as mail.example.com.") }
+            return .allow(job: name, .drafts(on: site))
+        case ([], false): return .askFirst(job: name, aboutDrafts: true, aboutPulls: true)
+        case (["drafts"], false): return .askFirst(job: name, aboutDrafts: true, aboutPulls: false)
+        case (["pull-requests"], false): return .askFirst(job: name, aboutDrafts: false, aboutPulls: true)
+        default: throw ControlError(usage)
+        }
+    }
+
+    private static func parsePull(_ arguments: [String]) throws(ControlError) -> ControlCommand {
+        let usage = "usage: crew pr push LINK, or crew pr reply [--resolve] COMMENT-LINK \"TEXT\""
+        let words = arguments.dropFirst().filter { $0 != "--resolve" }
+        guard let verb = arguments.first, let address = words.first else { throw ControlError(usage) }
+        guard let link = PullRequests.Link(address) else {
+            throw ControlError("“\(address)” isn't a pull request's link, such as https://github.com/acme/site/pull/12.")
+        }
+        let text = typeable(words.dropFirst().joined(separator: " "))
+        switch verb {
+        case "push" where words.count == 1 && arguments.count == 2: return .pushPull(link)
+        case "reply" where !text.isEmpty:
+            guard text.count <= maxTask else { throw ControlError("That's too long: keep it under \(maxTask) characters.") }
+            return .replyToBot(link, text: text, resolving: arguments.contains("--resolve"))
+        default: throw ControlError(usage)
+        }
     }
 
     /// Takes `--days`, `--at`, `--on` and `--in` out of the words. No schedule when there's none of them.
@@ -347,6 +398,7 @@ public enum ControlCommand: Equatable, Sendable {
           crew waiting                        what waits for the user, in every session
           crew read SESSION                   the last thing asked there, and the agent's whole answer
           crew wake SESSION                   start one that's asleep, so the phone can open it again
+          crew sleep SESSION                  free its memory until it's wanted again (only the front desk can)
           crew closed                         list closed sessions
           crew reopen SESSION                 bring back a closed one, with its conversation
           crew projects                       list projects
@@ -360,10 +412,11 @@ public enum ControlCommand: Equatable, Sendable {
                                               and print its answer; run it in the background
               --here                in this session's own folder, for work that changes no files
               --project NAME, --agent claude|codex
-          crew close SESSION                  close a helper this session started
+          crew close SESSION                  close a helper this session started, or any session when the user
+                                              asks the front desk to; --unasked when they let it choose
           crew tell SESSION MESSAGE           pass on what the user said (only the front desk can)
-          crew hear SESSION                   wait until it has finished, and print what it says (only the front
-                                              desk can; run it in the background)
+          crew hear SESSION                   wait until it has finished, with what it left running, and print what
+                                              it says (only the front desk can; run it in the background)
           crew jobs                           the user's jobs: when each runs, and what waits for their yes
           crew job set NAME [when] TASK       add a job, or change the one with that name (only the front desk);
                                               without a time it runs only when the user asks
@@ -371,6 +424,10 @@ public enum ControlCommand: Equatable, Sendable {
                                                   for every hour, list the hours (48 times at most)
               --at 18:00, --on 2026-12-31 --at 18:00, --in 2h    once
           crew job run|pause|resume|remove NAME
+          crew job allow NAME drafts WEBSITE  let it leave messages typed and unsent there, without asking
+          crew job allow NAME pull-requests   let it push to the user's own open pull requests and answer review
+                                              bots there, without asking; it never merges
+          crew job ask-first NAME [drafts|pull-requests]    have it ask first again
           crew remind [when] TEXT             remind the user of it at that time (only the front desk)
           crew notify                         wait until a notification can reach the user's phone, or none is
                                               needed (only the front desk; run it in the background)
@@ -378,13 +435,15 @@ public enum ControlCommand: Equatable, Sendable {
           crew ready                          in a job's session: the message this turn ends with is a report, and
                                               waits for the user's answer
           crew finished RESULT                in a job's session: it's done, and nothing waits for the user
+          crew pr push LINK                   in a job's session that may: push the last commit in this folder to
+                                              the user's own pull request
+          crew pr reply [--resolve] COMMENT-LINK TEXT    the same: answer a review bot's comment
           crew pin SESSION                    pin it to the Pinned board
           crew unpin SESSION                  take it off the Pinned board
           crew remote-control SESSION on|off  open a Claude session from the phone, or stop
           crew add-project FOLDER             add a folder as a project
         SESSION is an ID from `crew sessions`, or `this` for this session.
         TASK, MESSAGE, TEXT and RESULT can be `-`, to read them from standard input.
-        Other sessions can't be closed from here: close them in the app.
         """
 }
 

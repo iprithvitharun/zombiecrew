@@ -447,7 +447,7 @@ public enum Helper {
             hooks["PreToolUse"] = [["matcher": RoundGuard.matcher, "hooks": [guarding]]]
             // Nobody is there to allow these: its notes, its helpers, which are locked too, and how a round ends.
             allowed += [
-                "Bash(crew ready)", "Bash(crew finished *)", "Bash(crew helper *)", "Bash(crew close *)", "Read(\(desk))", "Edit(\(desk))",
+                "Bash(crew ready)", "Bash(crew finished *)", "Bash(crew helper *)", "Bash(crew close *)", "Bash(crew pr *)", "Read(\(desk))", "Edit(\(desk))",
             ]
             // A yes is for now. A timer would bring it back later, with nobody there.
             permissions["deny"] = ["CronCreate", "ScheduleWakeup"]
@@ -526,7 +526,7 @@ public enum Helper {
           printf '%s\n' "${answer#*$'\n'}"
         }
 
-        # Starts a helper, or listens to a session (`$1`), then waits for it and prints its answer. An agent
+        # Starts a helper, listens to a session, or works on a pull request (`$1`), then waits for it and prints its answer. An agent
         # runs this in the background, and hears when it ends. Without an answer three times in a row, the app
         # has gone.
         await() {
@@ -546,7 +546,7 @@ public enum Helper {
         }
 
         # A task given as `-` is read from standard input, so it needs no quoting.
-        case "$1" in new|helper|tell|approve|finished|job|remind)
+        case "$1" in new|helper|tell|approve|finished|job|remind|pr)
           words=()
           for word in "$@"; do
             [ "$word" = - ] && word="$(cat)"
@@ -565,15 +565,19 @@ public enum Helper {
             computer "$2" ;;
           guard)
             # Runs before a job's round uses a tool. Whatever goes wrong here counts as a no.
-            answer="$(control guard "$(cat)" 2>&1)" && exit 0
+            if answer="$(control guard "$(cat)" 2>&1)"; then
+              # Empty, or what Claude should run in its place.
+              [ -z "$answer" ] || printf '%s\n' "$answer"
+              exit 0
+            fi
             printf '%s\n' "${answer:-The app did not answer, so this has to wait.}" >&2; exit 2 ;;
           codex-notify)
             json="${@: -1}"
             printf '%s' "$json" | post codex
             [ $# -gt 2 ] && "${@:2:$#-2}" "$json" >/dev/null 2>&1 & ;;
-          sessions|projects|waiting|closed|jobs|read|wake|reopen|tell|approve|new|job|remind|ready|finished|close|pin|unpin|remote-control|add-project)
+          sessions|projects|waiting|closed|jobs|read|wake|sleep|reopen|tell|approve|new|job|remind|ready|finished|close|pin|unpin|remote-control|add-project)
             control "$@" ;;
-          helper|hear|notify)
+          helper|hear|notify|pr)
             await "$@" ;;
           help|-h|--help)
             usage ;;

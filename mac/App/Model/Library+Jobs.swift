@@ -12,6 +12,10 @@ struct RoundRun {
     var isAfterwards = false
     /// What it said as its turn ended, and when, if it said neither. `isToYou`: you were talking to it there.
     var ending: (text: String, at: Date, isToYou: Bool)?
+    /// It pushed or posted something the user lets it do without asking (D67).
+    var hasSent = false
+    /// It's over because its report was left unanswered.
+    var keepsReport = false
 }
 
 /// Jobs (D62): what the user wants done again and again, from directions in their own words. The front desk
@@ -154,7 +158,7 @@ extension Library {
             setPaused(false, job.id)
             return "“\(job.name)” goes on: \(jobs.first { $0.id == job.id }.map(Self.words) ?? "")."
         case .remove:
-            removeJob(job.id)
+            removeJob(job.id, saying: String(localized: "Front Desk removed “\(job.name)”"))
             return "Removed “\(job.name)”. Its notes stay in \(AppPaths.folder(ofJob: job.name).path)."
         }
     }
@@ -167,11 +171,33 @@ extension Library {
         }
     }
 
-    /// Its rounds go with it, with Undo for the last. The notes stay in its folder.
-    func removeJob(_ id: UUID) {
-        let open = jobs.first { $0.id == id }?.rounds.compactMap { idea($0.id) } ?? []
-        jobs.removeAll { $0.id == id }
-        for round in open { close(round) }
+    /// Its rounds go with it, and Undo brings it all back. The notes stay in its folder. `message` replaces the usual
+    /// notice when it wasn't you who removed it.
+    func removeJob(_ id: UUID, saying message: String? = nil) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        let job = jobs.remove(at: index)
+        for state in job.rounds { if let round = idea(state.id) { close(round, quietly: true, keepsReport: state.report != nil) } }
+        scheduleSave()
+        if let message {
+            notice = Notice(message: message) { [weak self] in self?.putBack(job, at: index) }
+        } else {
+            offerUndo(String(localized: "Removed “\(job.name)”"), named: String(localized: "Remove Job")) { [weak self] in self?.putBack(job, at: index) }
+        }
+    }
+
+    /// It goes on as it was, with what it had waiting for you. What was still at work starts over at its next time.
+    private func putBack(_ removed: Job, at index: Int) {
+        guard !jobs.contains(where: { $0.id == removed.id || $0.isCalled(removed.name) }) else { return }
+        var job = removed
+        job.rounds.removeAll { $0.report == nil }
+        if case .weekly = job.schedule { job.nextRun = job.schedule?.next(after: .now) }
+        comingBack.formUnion(job.rounds.map(\.id))
+        jobs.insert(job, at: min(index, jobs.count))
+        for round in job.rounds { if let closed = closedIdeas.first(where: { $0.id == round.id }) { reopen(closed, showing: false) } }
+        Task {
+            try? await Task.sleep(for: .seconds(20))
+            comingBack.subtract(job.rounds.map(\.id))
+        }
         scheduleSave()
     }
 
@@ -183,6 +209,7 @@ extension Library {
         return jobs.map { job in
             var lines = ["“\(job.name)”: \(Self.words(for: job))" + (job.isFromDirections == true ? " (from the directions)" : "")]
             lines.append("    does: \(job.task)")
+            if let may = Self.permissions(of: job) { lines.append("    without asking, it may: \(may)") }
             for round in job.rounds {
                 guard let idea = idea(round.id) else { continue }
                 if let report = round.report {
@@ -222,13 +249,14 @@ extension Library {
         for job in jobs where job.isPaused != true && (job.nextRun ?? .distantFuture) <= .now {
             guard job.isReminder != true else {
                 tellFrontDesk(AgentLauncher.reminds(job.task))
-                if let next = job.schedule?.next(after: .now) { updateJob(job.id) { $0.nextRun = next } } else { removeJob(job.id) }
+                if let next = job.schedule?.next(after: .now) { updateJob(job.id) { $0.nextRun = next } } else { jobs.removeAll { $0.id == job.id } }
                 continue
             }
             // It stays due until there's room.
             guard free > 0 else { continue }
             updateJob(job.id) { $0.nextRun = job.schedule?.next(after: .now) }
             clearRounds(of: job)
+            letGo(of: job.id)
             // Reports the user hasn't got round to don't pile up.
             guard looking(for: job.id) == nil, jobs.contains(where: { $0.id == job.id && !$0.isFull }) else { continue }
             do {
@@ -273,6 +301,45 @@ extension Library {
         settleRounds()
     }
 
+    /// The report they've seen and left makes way when there are too many, so the job goes on looking (D66). Its session
+    /// can be reopened for 30 days.
+    private func letGo(of id: UUID) {
+        guard let left = jobs.first(where: { $0.id == id })?.skipped, let report = left.report else { return }
+        updateJob(id) {
+            $0.rounds.removeAll { $0.id == left.id }
+            $0.result = "Let go, because it was left unanswered: \(AgentLauncher.headline(of: report))"
+        }
+        rounds[left.id] = RoundRun(isFinished: true, keepsReport: true)
+        settleRounds()
+    }
+
+    /// The user says something to the front desk, so what they could already read there and don't answer now, they've left.
+    private func countWhatIsLeft() {
+        for round in jobs.flatMap(\.rounds) where round.report != nil { updateRound(round.id) { $0.leave() } }
+    }
+
+    /// What other sessions offer or are doing, so a round doesn't do it again (D66).
+    private func inHand(besides job: UUID) -> [String] {
+        let others = projects.flatMap(\.ideas).filter {
+            $0.isFrontDesk != true && $0.jobID != job && $0.helperOf == nil && $0.lastUsed.timeIntervalSinceNow > -Self.staysInHand
+        }
+        return others.sorted { $0.lastUsed > $1.lastUsed }.compactMap { idea -> String? in
+            guard let session = sessions[idea.id] else { return nil }
+            let id = shortID(idea)
+            func line(_ verb: String, _ words: String) -> String {
+                let plain = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                return "“\(idea.title)” (`crew read \(id)`) \(verb): \(plain.prefix(240))"
+            }
+            if let report = jobRound(idea.id)?.round.report { return line("has ready", AgentLauncher.headline(of: report)) }
+            if let question = session.openQuestion { return line("asks", question) }
+            if let offer = session.offer { return line("offers", offer) }
+            return session.status == .working ? session.lastPrompt.map { line("is working on", $0) } : nil
+        }.prefix(12).map(\.self)
+    }
+
+    /// How long something a session offered counts.
+    private static let staysInHand: TimeInterval = 3 * 24 * 3600
+
     // MARK: A round
 
     /// You ask for a round now, so one that's over doesn't keep its place.
@@ -296,7 +363,7 @@ extension Library {
             throw ControlError("Couldn't make the folder for “\(job.name)”. \(error.localizedDescription)")
         }
         writeDirections()
-        let round = startIdea(job.name, agent: .claude, in: nil, remoteControl: false, showing: false, as: .round(job))
+        let round = startIdea(job.name, agent: .claude, in: nil, remoteControl: false, showing: false, as: .round(job, taken: inHand(besides: id)))
         rounds[round.id] = RoundRun()
         updateJob(id) { $0.rounds.append(Job.Round(id: round.id, isAskedFor: isAskedFor)) }
         return round
@@ -340,12 +407,9 @@ extension Library {
 
     /// Its report, for the user. They see it in the session too, so the front desk says nothing while they're there.
     private func bring(_ words: String, of job: Job, from round: Idea) {
-        rounds[round.id] = RoundRun()
+        rounds[round.id] = RoundRun(hasSent: rounds[round.id]?.hasSent == true)
         let report = words.isEmpty ? String(localized: "It ended without saying anything. Its session is still open.") : words
-        updateRound(round.id) {
-            ($0.report, $0.reportedAt) = (report, .now)
-            $0.shownAt = isWatched(round.id) ? .now : nil
-        }
+        updateRound(round.id) { $0.bring(report, isSeen: isWatched(round.id)) }
         noticeCovered(by: round)
         // Whatever was said yes to is over, also when something it started still runs.
         sessions[round.id]?.lock()
@@ -378,10 +442,12 @@ extension Library {
         try checkMessages(for: round)
         try checkNotes(of: round)
         try checkHelpers(of: round)
+        let hasSent = rounds[round.id]?.hasSent == true
         rounds[round.id] = RoundRun(isFinished: true)
         if let (job, state) = open {
-            // They answered, or asked for this round, so they want to hear how it went. Otherwise there's nothing to say.
-            if state.isAnswered || state.isAskedFor == true { tellFrontDesk(AgentLauncher.hasResult(job.name, result: result)) }
+            // They answered, or asked for this round, or something went out in their name, so they hear how it went. Otherwise
+            // there's nothing to say.
+            if state.isAnswered || state.isAskedFor == true || hasSent { tellFrontDesk(AgentLauncher.hasResult(job.name, result: result)) }
             updateJob(job.id) { $0.result = result }
             noticeCovered(by: round)
             updateRound(round.id) {
@@ -397,7 +463,9 @@ extension Library {
     func noticeTurn(_ event: HookEvent) {
         guard let session = sessions[event.ideaID], let idea = idea(event.ideaID) else { return }
         switch session.hear(event) {
-        case .asked: if idea.isRound { noticeWords(to: idea, by: session.voice) }
+        case .asked:
+            if idea.isRound { noticeWords(to: idea, by: session.voice) }
+            if idea.isFrontDesk == true, session.voice == .user { countWhatIsLeft() }
         case .ended(let voice):
             guard idea.isRound else { _ = session.readsOn(); return }
             noticeEnd(event, of: idea, by: voice)
@@ -410,7 +478,7 @@ extension Library {
     /// Something was said to a round, so how it ends starts afresh.
     private func noticeWords(to round: Idea, by voice: AgentLauncher.Voice) {
         let run = rounds[round.id]
-        rounds[round.id] = RoundRun(isAfterwards: run?.isFinished == true || run?.isAfterwards == true)
+        rounds[round.id] = RoundRun(isAfterwards: run?.isFinished == true || run?.isAfterwards == true, hasSent: run?.hasSent == true)
         // One that was over goes on when you ask it something more.
         if jobRound(round.id) == nil, let job = round.jobID { updateJob(job) { $0.rounds.append(Job.Round(id: round.id)) } }
         updateRound(round.id) {
@@ -506,7 +574,7 @@ extension Library {
                 // Pinned, it's yours to keep.
                 guard round.pinnedAt == nil, !isLookedAt(id), !session.terminal.hasUnsentInput else { continue }
                 rounds[id] = nil
-                close(round, quietly: true)
+                close(round, quietly: true, keepsReport: run.keepsReport)
             } else if let job = open?.job, let ending = run.ending {
                 let isDue = (session.leftRunning == 0 && !ending.isToYou) || ending.at.timeIntervalSinceNow < -Self.patience
                 guard isDue, session.hasFinished, round.messages?.isEmpty != false, !session.terminal.hasUnsentInput else { continue }
@@ -516,9 +584,8 @@ extension Library {
             }
         }
         // Closed by you: the next one can come.
-        for job in jobs where job.rounds.contains(where: { idea($0.id) == nil }) {
-            updateJob(job.id) { $0.rounds.removeAll { idea($0.id) == nil } }
-        }
+        func isGone(_ round: Job.Round) -> Bool { idea(round.id) == nil && !comingBack.contains(round.id) }
+        for job in jobs where job.rounds.contains(where: isGone) { updateJob(job.id) { $0.rounds.removeAll(where: isGone) } }
     }
 
     /// A round, or its helper, wants a permission, which only the user can give.
@@ -570,9 +637,11 @@ extension Library {
     func mayUse(_ payload: String, in idea: Idea) async throws(ControlError) -> String {
         guard idea.jobID != nil else { return "" }
         let paths = paths
+        let sites = jobs.first { $0.id == idea.jobID }?.draftsOn ?? []
         // Looked at on the side: a long command can take a moment, and the app goes on meanwhile.
-        let (agent, objection) = await Task.detached { RoundGuard.verdict(on: payload, paths: paths) }.value
-        guard let objection, isLocked(idea, agent: agent) else { return "" }
+        let verdict = await Task.detached { RoundGuard.verdict(on: payload, draftsOn: sites, paths: paths) }.value
+        if let instead = verdict.instead { return instead }
+        guard let objection = verdict.objection, isLocked(idea, agent: verdict.agent) else { return "" }
         throw ControlError(objection)
     }
 
@@ -593,7 +662,7 @@ extension Library {
             return
         }
         guard !Calendar.current.isDateInToday(began), idleSince(desk.id).timeIntervalSinceNow < -Self.quietHours,
-            session.isBetweenTurns, session.openQuestion == nil, session.leftRunning == 0, desk.messages?.isEmpty != false,
+            session.hasFinished, !session.isBeingTypedIn, session.openQuestion == nil, session.leftRunning == 0, desk.messages?.isEmpty != false,
             jobs.allSatisfy(\.reports.isEmpty), !isWatched(desk.id)
         else { return }
         defaults.set(Date.now, forKey: SettingsKey.frontDeskBegan)

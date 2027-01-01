@@ -14,11 +14,13 @@ struct FrontDeskTests {
         #expect(try parsed("closed") == .closed)
         #expect(try parsed("read", "1a2b3c4d") == .read(session: "1a2b3c4d"))
         #expect(try parsed("wake", "Invoice check") == .wake(session: "Invoice check"))
+        #expect(try parsed("sleep", "1a2b") == .sleep(session: "1a2b"))
+        #expect(try parsed("close", "--unasked", "1a2b") == .close(session: "1a2b", unasked: true), "it chose that one itself")
         #expect(try parsed("reopen", "1a2b") == .reopen(session: "1a2b"))
         #expect(try parsed("tell", "1a2b", "yes, but", "wait") == .tell(session: "1a2b", message: "yes, but wait"))
         #expect(try parsed("hear", "1a2b") == .hear(session: "1a2b"))
         #expect(try parsed("hear-result", "x1") == .hearResult(id: "x1"))
-        for wrong in [["waiting", "x"], ["read"], ["wake", ""], ["wake", "a", "b"], ["tell"], ["tell", "1a2b"], ["tell", "1a2b", " \n"], ["hear"]] {
+        for wrong in [["waiting", "x"], ["read"], ["wake", ""], ["wake", "a", "b"], ["sleep"], ["close", "--unasked"], ["close", "a", "b"], ["tell"], ["tell", "1a2b"], ["tell", "1a2b", " \n"], ["hear"]] {
             #expect(throws: ControlError.self) { try ControlCommand.parse(wrong) }
         }
         #expect(throws: ControlError.self) { try parsed("tell", "1a2b", String(repeating: "x", count: 8001)) }

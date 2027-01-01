@@ -41,6 +41,8 @@ public final class AgentTerminal {
     public private(set) var hasUnsentInput = false
     /// When it was started, or anything was last typed in it, by the user or the app.
     public private(set) var lastInput = Date.distantPast
+    /// When the user last pressed a key in it.
+    public private(set) var lastEdit = Date.distantPast
     /// A link or a file's path was ⌘-clicked, as it's written in the terminal. Return true to handle it
     /// (the app opens files; web links go to the browser).
     public var onOpenLink: ((String) -> Bool)?
@@ -138,8 +140,11 @@ public final class AgentTerminal {
 
     // Called by the backends, on the main actor.
 
+    /// What was pressed picked a choice, so nothing is left in the prompt line.
+    public func tookChoice() { hasUnsentInput = false }
+
     func edited(_ edit: PromptEdit) {
-        lastInput = .now
+        (lastInput, lastEdit) = (.now, .now)
         if edit != .cancel { hasUnsentInput = edit == .type || edit == .choose }
         onInput?(edit)
         switch edit {

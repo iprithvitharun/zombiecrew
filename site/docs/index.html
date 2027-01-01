@@ -137,12 +137,12 @@
 
     <section id="memory">
       <h2>Sleep and servers</h2>
-      <p>A session that has been idle for a day sleeps: its agent stops, which frees its memory. The tile stays, and says what you last asked. Click it or press a key, and the conversation carries on.</p>
+      <p>A session that has been idle for 3 hours sleeps: its agent stops, which frees its memory. The tile stays, and says what you last asked. Click it or press a key, and the conversation carries on.</p>
       <ul>
         <li>Change the time in Settings, or choose <strong>Put Idle Sessions to Sleep</strong> from the Session menu to do it now.</li>
         <li>A session stays awake while it's pinned, has a question or a draft, or has something running.</li>
         <li>A session that has scheduled a wake-up stays awake too, and starts again by itself when ZombieCrew reopens. The exception is a <code>/loop</code> that picks its own times: start that again yourself.</li>
-        <li>A sleeping session can't be opened from your phone. Ask the <a href="#front-desk">front desk</a> to wake it, or pin the ones you always want there.</li>
+        <li>A sleeping session can't be opened from your phone. Ask the <a href="#front-desk">front desk</a> to wake it, or tell it what you want done there and it wakes by itself. Or pin the ones you always want there.</li>
       </ul>
       <p>Servers your sessions started are listed at the bottom of the sidebar, with the memory they use, even after their session is closed. Open one in your browser, or stop it. A session with a server also shows its port in its header.</p>
     </section>
@@ -175,7 +175,9 @@
         <li><strong>"Start something new: compare these two hotels."</strong> The task gets its own session.</li>
         <li><strong>"Tell me when the video is done."</strong> You hear from the front desk when that session finishes.</li>
         <li><strong>"I want to open the invoice one."</strong> It wakes the session, or reopens it if you closed it, so you can open it on your phone.</li>
+        <li><strong>"Close the finished ones."</strong> It closes them, and can reopen them for 30 days. To have it do that by itself, write it in your directions: "Close sessions that are finished and that I haven't used for 3 days."</li>
       </ul>
+      <p>It keeps at most five things open for you, numbered 1 to 5, and doesn't bring up again what you've left twice. If you'd like that otherwise, say so in your directions.</p>
       <p>It only passes on what you say. When a session asks for a permission, only you can answer, in that session.</p>
     </section>
 
@@ -195,8 +197,9 @@ Always: three things at most, and keep drafts short.</code></pre>
       <ul>
         <li><strong>Each time is a new session.</strong> It reads the job's notes, works, saves what it learned and closes. While it's open, it's under Front Desk in the sidebar.</li>
         <li><strong>Nothing goes out without your yes.</strong> A job reads and prepares: drafts, files, a first version on your Mac. ZombieCrew stops it from sending, posting, pushing or publishing until you say yes, to the front desk or in its session.</li>
-        <li><strong>It waits for you.</strong> When something is ready, the front desk tells you, on your phone too. The job goes on looking meanwhile, until three of these wait for an answer.</li>
-        <li><strong>You're in charge.</strong> Run, pause or remove a job in the list. Its notes are a plain file you can read and change.</li>
+        <li><strong>Two things can go without asking,</strong> if you say so for a job. "Leave the replies as drafts in my mail" lets it type into an empty message box on that website, for you to send. "Keep my pull requests up to date yourself" lets it push to your own open ones on GitHub and answer review bots there. It never merges.</li>
+        <li><strong>It waits for you.</strong> When something is ready, the front desk tells you, on your phone too. The job goes on looking meanwhile. With three waiting, the oldest one you've left twice makes way.</li>
+        <li><strong>You're in charge.</strong> Run, pause or remove a job in the list, or have it ask first again. Its notes are a plain file you can read and change.</li>
       </ul>
       <p class="tip">Every round uses your Claude limit, also when it finds nothing, so start with a few times a day. ZombieCrew has to be open and your Mac awake; a time it missed is made up for once. The lock knows the usual ways to send something, but it can't see inside a script, so give a job directions you'd give a careful colleague.</p>
     </section>

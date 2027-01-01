@@ -713,7 +713,7 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 
 **D56 · Idle sessions sleep, and servers are listed** (25 Dec 2026)
 - **Decision:**
-  - A session idle for a day stops its agent. Its tile says Asleep and what you last asked. A click or a key brings the conversation back. Settings has 1, 3, 8 or 24 hours, or Never. It was 3 hours until 28 Dec, which put sessions out of the phone's reach in the middle of a day out.
+  - A session idle for 3 hours stops its agent. Its tile says Asleep and what you last asked. A click or a key brings the conversation back. Settings has 1, 3, 8 or 24 hours, or Never. (From 28 Dec until D68 it was a day, because a sleeping session was out of the phone's reach.)
   - It stays awake if it's pinned, has a question, a draft, a server or anything else running, waits for a usage limit, or is the one you have open.
   - Sessions you haven't used for that long open asleep.
   - A session that has a wake-up scheduled never sleeps, and starts when the app opens, on screen or not. Claude brings its wake-ups back with a conversation, but fires them only while it runs. The app saves until when each session has one, as soon as it's set, so a crash in the middle of a turn doesn't lose it. A self-paced `/loop` doesn't come back: Claude drops it when it stops.
@@ -756,8 +756,8 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - Only the front desk can say something to another session (`crew tell`) or wait for what one says (`crew hear`). Any session can see what waits, wake one or reopen a closed one.
   - What it passes on is marked "From the user, through the front desk", and a notice in the app says what went where.
   - It passes on what you said and nothing else. It can't answer a permission or a choice Claude Code shows: those stay in the session.
-  - A session that's asleep starts with the message. One that's working, has a draft typed or waits for a usage limit gets it as soon as it can take it. The message is saved, so it survives closing the app.
-  - When the app opens, sessions used in the last day that have Remote Control start too, on screen or not.
+  - A session that's asleep starts with the message. One that's working, has a draft typed or waits for a usage limit gets it as soon as it can take it. The message is saved, so it survives closing the app. (A draft left alone no longer holds it up: D66.)
+  - When the app opens, sessions used in the last day that have Remote Control start too, on screen or not. (Since D68, only those that wouldn't be asleep by now.)
 - **Why:** in two weeks, sessions stopped on a question about 375 times. A quarter waited over half an hour, and 103 needed six words or fewer. New work was typed into whichever session was at hand, which filled that conversation with something else.
 - **How:** nothing polls. The app hears from each session the moment something changes (D16), and the front desk asks the app only when you ask it. `crew hear` waits in the background, and Claude Code tells the front desk when it ends.
 - **What it costs:** one more session's memory, 130 to 370 MB. A message can't be taken back once a session has it. If the app closes while the front desk waits to hear, it has to be asked again.
@@ -776,7 +776,7 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - Every job is in a list, with its times, what it's doing or has for you, and a menu to run, pause or remove it.
   - The app keeps the times, not the conversation. One that passed while the Mac slept is made up for once.
   - Each time a job runs is a round: a new session, listed under Front Desk, which reads the job's notes and your directions, works, saves its notes and closes. It either brings you a report or says that nothing needs you.
-  - A job goes on looking while a report waits for you. Each report stays in the session that wrote it, and the next round is told what waits, so nothing comes twice. With three unanswered it looks no further until you've answered one, so nothing piles up.
+  - A job goes on looking while a report waits for you. Each report stays in the session that wrote it, and the next round is told what waits, so nothing comes twice. With three unanswered it looks no further until you've answered one, so nothing piles up. (Since D66, one you've left twice makes way.)
   - One round of a job looks at a time, and two rounds at most work at once.
   - A report comes through the front desk, on the phone too. Your answer goes back to the round that wrote it. The report stays until then: neither news in that session nor a question you type about it takes it away.
   - An error that ends a round is told, once if it keeps coming back, and the next round takes its place. That one covers everything since the last round that got to its end. If it was doing what you had said yes to, it comes back as a report, because some of it may be done. A round you stop with Esc stays stopped, and makes way for the next one.
@@ -802,6 +802,7 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
   - `TurnVoice` follows whose words each turn acts on. What you type while Claude works counts once Claude has read it, which is after its next tool. If there's none, it begins a turn that no hook announces. An agent Claude started goes by the turn that started it: its tools carry the ID of whatever turn is on (both tested 29 Dec, 2.1.358).
 - **What it doesn't cover:** code can send something in ways that reading it doesn't show. The round is told the rule, and Claude's own permissions still apply. Links it opens are requests too.
 - **What it costs:** some harmless commands wait too, such as `git push --dry-run`. Of 34,000 real ones, 6% would: mostly pushes, requests that send, other agents, and commands that open or stop other apps.
+- **Exceptions:** two, which you give one job at a time (D67).
 - **Rejected:** instructions alone. A list of commands that send. Claude's sandbox, for now: it would hold scripts too, but `gh`, Swift and Xcode builds, a hidden Chrome and Docker don't work in it.
 
 **D64 · The front desk starts afresh every day** (28 Dec 2026)
@@ -813,3 +814,46 @@ To add one, use the next number. To reverse one, don't delete it: write a new de
 - **Decision:** the front desk has one standard symbol, like the rows around it. A job is its name, its times and its status dot, the same as any session.
 - **Why:** jobs are whatever someone asks for. An icon would only mean something for the few apps we had thought of, and be decoration for everyone else's "Backups" or "Invoices". The name already says what the job is, and the dot and its words what it's doing.
 - **Rejected:** little zombie faces in the colours of the app a job is about (drawn 29 Dec, never released). They were noisy, and needed a list of known apps.
+
+**D66 · A front desk you can keep up with** (31 Dec 2026, extends D60, D62)
+- **Decision:**
+  - **Five things at most** wait for you at the front desk, numbered 1 to 5. A number is free again once its thing is settled. When a sixth comes, the one that matters least goes, and it says so once.
+  - What you've left twice isn't brought up again. A job with three reports waiting goes on by itself: the oldest one you've seen and left on two visits makes way. Its session can be reopened for 30 days. Going back and forth about it is one visit.
+  - **A draft you've left doesn't stop its messages.** After two minutes without a key, the draft is set aside, the message goes in, and the draft comes back.
+  - **A message is checked.** If Claude says nothing at all for three minutes after one, the app presses Esc, which closes a tip or a question on screen, and says it again. After that it asks for you.
+  - **One session does a thing.** A new round is told what other sessions offer or are working on, and leaves that alone.
+  - `crew hear` waits for what a session left running, such as a build, for up to an hour. What it says before that isn't its last word.
+  - The front desk can close a session when you ask it to: not one that works, runs something, waits for you, is pinned or is in front of you.
+  - Removing a job asks first, and Undo brings it back with its times, its permissions and what it had waiting for you.
+- **Why:** two real days with it. One half-typed line in its box kept three messages from it for a day, and nothing said so. The numbers reached 31, and most were never answered. A job was removed by a slip, and Undo only brought back its session. A round did a review that another session had offered to do.
+- **How:** Claude Code's own Control-S sets a draft aside, and puts it back after the next thing that's sent. On an empty box it does nothing (tested 31 Dec, 2.1.358). Codex has no such key, so there a draft still holds messages up.
+- **Rejected:** clearing the draft: it may be something you still want. Counting keys to know whether the box is empty: an arrow or a paste makes that wrong. Dropping reports by age: an hourly job would drop what you haven't seen.
+
+**D67 · Two things a job may do without asking** (31 Dec 2026, extends D63)
+- **Decision:** you can let one job do either of these without a yes each time. Say it to the front desk or in your directions, and the job's card shows it, with a way to take it back. Everything else still waits.
+  - **Leave drafts on a website:** a message typed into an empty box there, unsent. You send it.
+  - **Update your own pull requests:** push commits to your open ones, and answer review bots. It never merges, forces, or says a word to a person.
+- **Why:** the user had to find each conversation, paste the draft and send it, and gave the same yes to every conflict and every note from a review bot.
+- **How:** the round can't do either by itself. The app does, after checking.
+  - The round calls the browser's JavaScript tool with `draft("TEXT")` and nothing else. The app reads the text and hands Claude its own script instead (`updatedInput` of the `PreToolUse` hook). The script checks the website, finds the box, stops if anything is written there, types, and presses nothing. No other script runs.
+  - `crew pr push` and `crew pr reply` ask GitHub first. The pull request has to be open and yours, its branch neither the main one nor protected, and what's pushed has to follow what's there. A change to what runs on GitHub (`.github`) waits for a yes, and so does a pull request that merges by itself, a branch that another one goes into, and a project with its own check before a push. A reply goes only where nobody but bots and you has written. It can't have an @ in it, or read as an order to merge.
+  - It pushes from a repository the app makes for the moment, which only borrows the folder's commits. The folder's settings, remotes, hooks and replaced commits don't count: the round could have changed those.
+  - You hear what went out, also when there's nothing for you to do.
+  - Only the front desk can give a permission, in a turn you began, before it has read what any session says. A round can't, and neither can news.
+- **What it doesn't cover:** other places for pull requests than GitHub, and websites whose message box isn't an ordinary one. Scripts that a workflow on GitHub calls, such as those in `package.json`, aren't held back the way `.github` is. Nor does the app know a website that shows others what's typed before it's sent, so it only stays out of boxes that fill half the page.
+- **Rejected:** letting a round click and type on the website itself: a page can put a Send button anywhere. Allowing `git push` for the job: it could push anywhere. One switch that allows everything: nobody could say what it covers.
+
+**D68 · Sessions sleep sooner, and the front desk tidies up** (1 Jan 2027, changes D56, extends D60, D66)
+- **Decision:**
+  - Sessions sleep after 3 hours again. When the app opens, those used in that time start, and the rest stay asleep.
+  - `crew sleep` puts one to sleep when you ask the front desk to. What keeps a session awake is the same as before (D56).
+  - The front desk may close finished sessions by its own choice, if you say so in your directions or to it. It looks once a day, when you first write to it, and says which ones it closed. Each can be reopened for 30 days.
+  - For those the app is stricter than when you ask: not one you had open in the last day, one with a question, a helper's, or one that works in its own copy, because that may hold work that's nowhere else.
+- **Why:** sleep was stretched to a day because a sleeping session couldn't be opened on the phone. Now the front desk is always there, and wakes any session with what you tell it. So the memory can come back.
+- **What belongs in the app, and what in the directions:** the app has what can be done and its limits. What someone prefers goes in their directions, and they win over what the app tells the front desk, such as five things at most.
+- **Rejected:** closing old sessions by default: a session that's gone without your having said so is a fright, even if it can come back. Closing at night, when nobody has written: the front desk only looks until you speak (D63).
+
+**D69 · The sidebar's list ends above what's under it** (1 Jan 2027)
+- **Decision:** what needs you, the servers and the notices are under the list, not on top of it.
+- **Why:** they had no background of their own, so with many sessions the rows showed through the words.
+- **Rejected:** a solid or blurred background behind them: it hides rows just the same, and adds a surface.

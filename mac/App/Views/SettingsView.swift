@@ -8,7 +8,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.remoteControl) private var remoteControl = true
     @AppStorage(SettingsKey.skipPermissions) private var skipPermissions = false
     @AppStorage(SettingsKey.holdSpaceToTalk) private var holdSpaceToTalk = true
-    @AppStorage(SettingsKey.sleepAfterHours) private var sleepAfterHours = 24.0
+    @AppStorage(SettingsKey.sleepAfterHours) private var sleepAfterHours = 3.0
     @AppStorage(SettingsKey.helpers) private var helpers = 3
     @AppStorage(SettingsKey.reopensItself) private var reopensItself = true
     @State private var notifies: Bool?

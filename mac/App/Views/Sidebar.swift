@@ -14,32 +14,33 @@ struct Sidebar: View {
     }
 
     var body: some View {
-        List(selection: selection) {
-            if library.frontDesk != nil || library.startableAgents.contains(.claude) {
-                ScopeRow("Front Desk", symbol: "headset", count: 0)
-                    .tag(Row.scope(.frontDesk))
-                    .help("One session that knows all the others. Ask it what needs you, answer them, or give it something new, also from your phone.")
-                // Its jobs, while they're at work or wait for you (D62).
-                ForEach(library.openRounds) { idea in
-                    SessionRow(idea: idea)
-                        .tag(Row.session(idea.id))
+        // The list ends where the rest begins: on top of it, its rows would show through.
+        VStack(alignment: .leading, spacing: 0) {
+            List(selection: selection) {
+                if library.frontDesk != nil || library.startableAgents.contains(.claude) {
+                    ScopeRow("Front Desk", symbol: "headset", count: 0)
+                        .tag(Row.scope(.frontDesk))
+                        .help("One session that knows all the others. Ask it what needs you, answer them, or give it something new, also from your phone.")
+                    // Its jobs, while they're at work or wait for you (D62).
+                    ForEach(library.openRounds) { idea in
+                        SessionRow(idea: idea)
+                            .tag(Row.session(idea.id))
+                    }
+                }
+                ScopeRow(
+                    "All Sessions", symbol: "square.grid.2x2",
+                    count: library.projects.reduce(0) { $0 + $1.ideas.count { !$0.isFrontDesks } }
+                )
+                .tag(Row.scope(.all))
+                if !library.pinnedIdeas.isEmpty || library.scope == .pinned {
+                    ScopeRow("Pinned", symbol: "pin", count: library.pinnedIdeas.count)
+                        .tag(Row.scope(.pinned))
+                }
+                Section("Projects") {
+                    ForEach(library.openProjects) { rows(for: $0) }
+                    if let quick = library.quickProject { rows(for: quick) }
                 }
             }
-            ScopeRow(
-                "All Sessions", symbol: "square.grid.2x2",
-                count: library.projects.reduce(0) { $0 + $1.ideas.count { !$0.isFrontDesks } }
-            )
-            .tag(Row.scope(.all))
-            if !library.pinnedIdeas.isEmpty || library.scope == .pinned {
-                ScopeRow("Pinned", symbol: "pin", count: library.pinnedIdeas.count)
-                    .tag(Row.scope(.pinned))
-            }
-            Section("Projects") {
-                ForEach(library.openProjects) { rows(for: $0) }
-                if let quick = library.quickProject { rows(for: quick) }
-            }
-        }
-        .safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 NoticeCard()
                 NeedsYouList()

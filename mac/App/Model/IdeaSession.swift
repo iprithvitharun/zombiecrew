@@ -81,6 +81,10 @@ final class IdeaSession {
     @ObservationIgnored private var work: [Task<Void, Never>] = []
     @ObservationIgnored private var quietTimer: Task<Void, Never>?
     @ObservationIgnored private var lastOutput = Date.distantPast
+    /// When its agent last reported anything.
+    @ObservationIgnored private(set) var lastHeard = Date.distantPast
+    /// How often in a row it was told something and didn't take it.
+    @ObservationIgnored private var missed = 0
     /// The user has pressed something in this run of the agent.
     @ObservationIgnored private var hasTyped = false
     @ObservationIgnored private var hasOutput = false
@@ -111,6 +115,13 @@ final class IdeaSession {
     /// Between turns with nothing typed: the app can type a command, or restart the agent, without
     /// losing anything the user wrote.
     var isBetweenTurns: Bool { hasFinished && !terminal.hasUnsentInput }
+
+    /// You're writing something there. Left alone for a while, a draft no longer holds up what others have to say to
+    /// Claude: it's set aside for that, and comes back (D66).
+    var isBeingTypedIn: Bool {
+        terminal.hasUnsentInput && (agent != .claude || terminal.lastEdit.timeIntervalSinceNow > -Self.draftRests)
+    }
+    private static let draftRests: TimeInterval = 2 * 60
 
     /// Its turn is over. You may be typing the next thing.
     var hasFinished: Bool {
@@ -180,8 +191,21 @@ final class IdeaSession {
 
     /// Starts a new conversation with Claude's own `/clear`, which keeps its place on the phone (D64).
     func typeClear() {
-        guard isBetweenTurns else { return }
-        terminal.type("/clear\r")
+        guard hasFinished, !isBeingTypedIn else { return }
+        terminal.type(setsAside + "/clear\r")
+    }
+
+    /// Claude's own Control-S, which takes a draft out of its prompt line and puts it back after the next thing that's
+    /// sent. When the line turns out to be empty it does nothing (tested 31 Dec, 2.1.358).
+    private var setsAside: String { agent == .claude && terminal.hasUnsentInput ? "\u{13}" : "" }
+
+    /// What was typed didn't reach Claude, because it had something else on screen, such as a tip with choices. The first
+    /// time, Esc closes that. After that it takes you.
+    func didNotTake() {
+        missed += 1
+        guard missed == 1 else { return set(.needsYou, .says(String(localized: "\(agent.displayName) is showing something that needs an answer"))) }
+        terminal.type("\u{1B}")
+        set(.idle)
     }
 
     /// Starts another conversation in the same place, or goes back to an earlier one and what it had
@@ -248,6 +272,7 @@ final class IdeaSession {
             }
             self?.touched()
             self?.hasTyped = true
+            if edit == .choose, let turn = self?.turn, turn.status == .needsYou, turn.question == nil { self?.terminal.tookChoice() }
             if edit == .type || edit == .submit { self?.hasBeenTypedIn = true }
             self?.change { $0.typed(edit, into: agent) }
         }
@@ -305,6 +330,8 @@ final class IdeaSession {
 
     func handle(_ event: HookEvent.Kind) {
         hasReported = true
+        lastHeard = .now
+        if case .working = event { missed = 0 }
         switch event {
         case .session, .started: break
         default: hasHeardFromAgent = true
@@ -352,7 +379,7 @@ final class IdeaSession {
     func answer(_ reply: String) {
         // Marked as pasted, so the Return after it is a Return however long the text is. In one write, so
         // nothing the user types can land between the two.
-        terminal.type("\u{1B}[200~\(reply)\u{1B}[201~\r")
+        terminal.type(setsAside + "\u{1B}[200~\(reply)\u{1B}[201~\r")
         change { $0.become(.working) }
         waitForQuiet(agent)
     }
